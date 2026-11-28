@@ -4,6 +4,7 @@
 #include <array>
 #include <span>
 #include <string>
+#include <string_view>
 #include <cstdint>
 #include <vector>
 
@@ -132,6 +133,20 @@ namespace wiiform {
     bool widescreen;
     bool progressive;
     bool pal60;
+  };
+
+  // Who may read and write a NAND entry, as the file system stores it.
+  enum class Access : std::uint8_t { none = 0, read = 1, write = 2, read_write = 3 };
+  // One file or directory for create_entries. A directory has no data.
+  struct NewEntry {
+    std::string_view path;
+    std::uint32_t uid;
+    std::uint16_t gid;
+    bool directory;
+    Access owner;
+    Access group;
+    Access other;
+    std::span<const std::uint8_t> data;
   };
 
   enum class Autoboot : std::uint8_t { disabled = 0, homebrew_channel = 1, bootmii_ios = 2, system_menu = 3, file = 4 };

@@ -163,6 +163,32 @@ pub mod bridge {
         MarkNetworkTested = 26,
     }
 
+    #[namespace = "wiiform"]
+    #[repr(u8)]
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum Access {
+        #[cxx_name = "none"]
+        None = 0,
+        #[cxx_name = "read"]
+        Read = 1,
+        #[cxx_name = "write"]
+        Write = 2,
+        #[cxx_name = "read_write"]
+        ReadWrite = 3,
+    }
+
+    /// One file or directory to create; a directory has no data.
+    struct NewEntry<'a> {
+        path: &'a str,
+        uid: u32,
+        gid: u16,
+        directory: bool,
+        owner: Access,
+        group: Access,
+        other: Access,
+        data: &'a [u8],
+    }
+
     struct SystemSettings<'a> {
         nickname: &'a str,
         language: Language,
@@ -297,6 +323,8 @@ pub mod bridge {
         type MountPoint;
         #[namespace = "wiiform"]
         type Hack;
+        #[namespace = "wiiform"]
+        type Access;
 
         fn extract_seed(nand: &[u8], sidecar_keys: &[u8]) -> Result<SeedParts>;
         fn stock_titles(menu: Menu) -> Result<Vec<TitleVersion>>;
@@ -349,6 +377,7 @@ pub mod bridge {
             registrations: &[u8],
         ) -> Result<()>;
         fn apply_wifi_config(nand: &mut [u8], config: &[u8]) -> Result<()>;
+        fn create_entries(nand: &mut [u8], entries: &[NewEntry<'_>]) -> Result<()>;
         fn install_priiloader(nand: &mut [u8], app_bytes: &[u8]) -> Result<()>;
         fn install_priiloader_boot_file(
             nand: &mut [u8],

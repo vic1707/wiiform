@@ -7,6 +7,7 @@
 #include <Titles.hpp>
 #include <WorkingImage.hpp>
 #include <tiktmd.h>
+#include <tools.h>
 #include <wiiform/write.hpp>
 
 #include <QCoreApplication>
@@ -459,6 +460,75 @@ namespace {
     check(before == buffer_digest(image), "A refused BootMii IOS changed the NAND buffer");
   }
 
+  void test_create_entries(const QString& temporary_path) {
+    const auto nand_path = QDir(temporary_path).filePath("entries-nand.bin");
+    create_empty_nand(nand_path);
+    auto image = read_bytes(nand_path, nand_file_size);
+    using wiiform::Access;
+    std::vector<std::uint8_t> big(0x9000);
+    for (std::size_t i = 0; i < big.size(); ++i) big[i] = std::uint8_t(i * 7);
+    const std::vector<std::uint8_t> small{1, 2, 3};
+    const std::vector<wiiform::NewEntry> entries{
+        {"/shared2/x", 0x1000, 1, true, Access::read_write, Access::read_write, Access::read_write, {}},
+        {"/shared2/x/sub", 0x1000, 1, true, Access::read_write, Access::read, Access::none, {}},
+        {"/shared2/x/sub/big.bin", 0x1000, 1, false, Access::read_write, Access::read_write, Access::read, big},
+        {"/shared2/x/small.bin", 12, 12, false, Access::read, Access::none, Access::none, small},
+    };
+    wiiform::create_entries(image, entries);
+    {
+      working_image::Image working(image);
+      const auto big_entry = working_image::find_path(working.nand, "/shared2/x/sub/big.bin");
+      check(big_entry && big_entry->uid == 0x1000 && big_entry->gid == 1 &&
+                big_entry->attr == NAND_ATTR(NAND_FILE, NAND_RW, NAND_RW, NAND_READ),
+            "A created file has the wrong metadata");
+      check(working_image::read_authenticated_file(working.nand, big_entry, big.size()) ==
+                QByteArray(reinterpret_cast<const char*>(big.data()), int(big.size())),
+            "A created multi-cluster file reads back different bytes");
+      const auto sub = working_image::find_path(working.nand, "/shared2/x/sub");
+      check(sub && sub->IsDir() && sub->attr == NAND_ATTR(NAND_DIR, NAND_RW, NAND_READ, 0),
+            "A created directory has the wrong metadata");
+      const auto owned = working_image::find_path(working.nand, "/shared2/x/small.bin");
+      check(owned && owned->uid == 12 && owned->gid == 12 && owned->size == 3,
+            "A created file has the wrong owner or size");
+    }
+
+    const auto refused = [&](std::vector<wiiform::NewEntry> request, const char* text) {
+      rejects_unchanged(image, [&] { wiiform::create_entries(image, request); }, text,
+                        "A refused entry changed the NAND buffer");
+    };
+    const auto file = [&](std::string_view path) {
+      return wiiform::NewEntry{path, 0, 0, false, Access::read_write, Access::none, Access::none, small};
+    };
+    const auto directory = [](std::string_view path) {
+      return wiiform::NewEntry{path, 0, 0, true, Access::read_write, Access::none, Access::none, {}};
+    };
+    refused({file("/shared2/x/small.bin")}, "already exists");
+    refused({file("/shared2/y"), file("/shared2/y")}, "already exists");
+    refused({file("/shared2/missing/a")}, "parent directory first");
+    refused({file("/shared2/x/small.bin/a")}, "parent directory first");
+    refused({file("/shared2/new"), file("/shared2/x/small.bin")}, "already exists");
+    for (const auto* path : {"shared2/a", "/shared2//a", "/shared2/a/", "/shared2/..", "/shared2/thirteen_long"})
+      refused({file(path)}, "names of 1 to 12");
+    auto with_data = directory("/shared2/d");
+    with_data.data = small;
+    refused({with_data}, "cannot have data");
+    // A directory listed later does not count as the parent of an earlier entry.
+    refused({file("/shared2/later/a"), directory("/shared2/later")}, "parent directory first");
+  }
+
+  void test_entry_capacity(std::span<std::uint8_t> image) {
+    const auto free_clusters = [&] {
+      working_image::Image working(image);
+      return working.nand.GetFats().count(0xfffe);
+    }();
+    std::vector<std::uint8_t> too_big(std::size_t(free_clusters) * 0x4000);
+    const std::vector<wiiform::NewEntry> request{
+        {"/shared2/big", 0, 0, false, wiiform::Access::read_write, wiiform::Access::none,
+         wiiform::Access::none, too_big}};
+    rejects_unchanged(image, [&] { wiiform::create_entries(image, request); }, "Insufficient NAND space",
+                      "A refused entry changed the NAND buffer");
+  }
+
   void test_wad_installation(const QString& temporary_path) {
     const auto nand_path = QDir(temporary_path).filePath("empty-nand.bin");
     create_empty_nand(nand_path);
@@ -637,9 +707,11 @@ int main(int argc, char** argv) {
       test_priiloader_hacks();
       test_cios_build();
       test_bootmii_ios_refusals(image);
+      test_entry_capacity(image);
     }
     test_wide_directory_layout(temporary.path());
     test_wad_installation(temporary.path());
+    test_create_entries(temporary.path());
     test_shared_wad_matching(temporary.path());
     test_cios_installation(temporary.path());
     std::cout << "NAND buffer capacity, rejection, and WAD matching checks passed\n";

@@ -19,6 +19,7 @@ namespace wiiform::ffi {
   struct TitleVersion;
   struct NusCache;
   struct RvloaderIos;
+  struct NewEntry;
 
   using Bytes = rust::Slice<const std::uint8_t>;
   using Nand = rust::Slice<std::uint8_t>;
@@ -44,6 +45,7 @@ namespace wiiform::ffi {
   void remove_title(Nand nand, std::uint64_t title_id);
   void apply_system_settings(Nand nand, const SystemSettings& settings, Bytes registrations);
   void apply_wifi_config(Nand nand, Bytes config);
+  void create_entries(Nand nand, rust::Slice<const NewEntry> entries);
   void install_priiloader(Nand nand, Bytes app);
   void install_priiloader_boot_file(Nand nand, Bytes dol, bool hardware_access);
   void configure_priiloader(Nand nand, const PriiloaderSettings& settings);

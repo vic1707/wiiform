@@ -130,6 +130,13 @@ and safety switches left off are not reported.
 Pair Wii Remotes
 again after restoring a prepared image.
 
+Every image also gets the WiiConnect24 files the Wii Menu creates the first
+time a console starts (`/shared2/wc24`). Games that use WiiConnect24 need them:
+without them Mario Kart Wii cannot create a save. They are factory-clean
+copies, so the console has no Wii number until the Wii Menu generates one on
+its first start. `tools/wc24-first-boot.py` makes the embedded files from a
+console's dump; see `wiiform-cli/src/first_boot.rs`.
+
 The commands carry the pinned Priiloader app and hack definitions.
 Use `priiloader: {}` to install with pinned defaults.
 Settings sit directly under `priiloader`, and `hacks` lists the hacks to

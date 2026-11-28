@@ -5,6 +5,7 @@
 #include "QtRuntime.hpp"
 
 #include <BuildOptions.hpp>
+#include <EntriesWrite.hpp>
 #include <SysConfWrite.hpp>
 #include <WifiConfigWrite.hpp>
 #include <WifiConfig.hpp>
@@ -210,6 +211,11 @@ void apply_system_settings(std::span<std::uint8_t> nand, const SystemSettings& s
 void apply_wifi_config(std::span<std::uint8_t> nand, std::span<const std::uint8_t> config) {
   const detail::ApiCall call;
   wifi_config::initialize(nand, config);
+}
+
+void create_entries(std::span<std::uint8_t> nand, std::span<const NewEntry> entries) {
+  const detail::ApiCall call;
+  nand_entries::create(nand, entries);
 }
 
 void install_priiloader(std::span<std::uint8_t> nand, std::span<const std::uint8_t> app) {

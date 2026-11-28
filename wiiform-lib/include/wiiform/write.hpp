@@ -66,6 +66,10 @@ namespace wiiform {
   // directories above it; fails if the image already has the file.
   void apply_wifi_config(std::span<std::uint8_t> nand, std::span<const std::uint8_t> config);
 
+  // Creates the entries in order, each with exactly its owner and access. A parent must
+  // exist or come earlier in the list. Fails if any path already exists.
+  void create_entries(std::span<std::uint8_t> nand, std::span<const NewEntry> entries);
+
   // Installs the pinned Priiloader release over a stock System Menu. An image that
   // already has this release is left unchanged.
   void install_priiloader(std::span<std::uint8_t> nand, std::span<const std::uint8_t> app);

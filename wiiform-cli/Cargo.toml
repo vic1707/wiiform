@@ -16,6 +16,7 @@ lzma-rust2 = { version = "=0.25.0", features = ["std"] }
 serde.workspace = true
 serde-saphyr.workspace = true
 tempfile = "3"
+zip = { version = "9.6.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 sha2 = "0.11"

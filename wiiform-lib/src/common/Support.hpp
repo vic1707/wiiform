@@ -18,6 +18,10 @@ inline void require(bool condition, const QString& message) {
   if (!condition) throw std::runtime_error(message.toStdString());
 }
 
+inline void require(bool condition, const std::string& message) {
+  if (!condition) throw std::runtime_error(message);
+}
+
 // A title ID as the 16 hex digits used in NAND paths and NUS URLs.
 inline auto title_name(quint64 title_id) -> QString {
   return QString("%1").arg(title_id, 16, 16, QChar('0'));

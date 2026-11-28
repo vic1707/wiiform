@@ -46,6 +46,7 @@ same_variants! {
     priiloader::ReturnTo => ffi::ReturnTo { SystemMenu, Priiloader, Autoboot, File }
     priiloader::ShutdownTo => ffi::ShutdownTo { None, Priiloader, Autoboot }
     priiloader::MountPoint => ffi::MountPoint { Auto, Sd, Usb }
+    Access => ffi::Access { None, Read, Write, ReadWrite }
     Hack => ffi::Hack {
         Fix480p, BlockOnlineUpdates, BlockDiscUpdates, BlockDiscAutoboot, AutoPressA,
         RemoveDeflicker, MoveDiscChannel, RemoveNocopySaveProtection, ReplaceHealthScreen,
@@ -104,6 +105,27 @@ impl NusCache {
 }
 
 /// A complete NAND image with its 1024-byte key footer.
+/// Who may read and write a NAND entry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Access {
+    None,
+    Read,
+    Write,
+    ReadWrite,
+}
+
+/// One file or directory to create, with its exact owner and access.
+#[derive(Clone, Copy, Debug)]
+pub struct NewEntry<'a> {
+    pub path: &'a str,
+    pub uid: u32,
+    pub gid: u16,
+    /// Access for the owner, the group and everyone else.
+    pub access: [Access; 3],
+    /// A file's bytes, or `None` for a directory.
+    pub data: Option<&'a [u8]>,
+}
+
 pub struct Nand(Box<[u8; NAND_BYTES]>);
 
 impl Nand {
@@ -366,6 +388,27 @@ impl Nand {
     /// Writes the Wi-Fi profile file, which is `config` as the console reads it.
     pub fn apply_wifi_config(&mut self, config: &[u8]) -> Result<()> {
         Ok(ffi::apply_wifi_config(&mut self.0[..], config)?)
+    }
+
+    /// Creates the entries in order, a parent before its children. Fails if any
+    /// path already exists.
+    pub fn create_entries(&mut self, entries: &[NewEntry<'_>]) -> Result<()> {
+        let entries: Vec<_> = (entries.iter())
+            .map(|entry| {
+                let [owner, group, other] = entry.access.map(ffi::Access::from);
+                ffi::NewEntry {
+                    path: entry.path,
+                    uid: entry.uid,
+                    gid: entry.gid,
+                    directory: entry.data.is_none(),
+                    owner,
+                    group,
+                    other,
+                    data: entry.data.unwrap_or_default(),
+                }
+            })
+            .collect();
+        Ok(ffi::create_entries(&mut self.0[..], &entries)?)
     }
 
     pub fn install_priiloader(&mut self, app: &[u8]) -> Result<()> {

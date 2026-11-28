@@ -13,6 +13,7 @@ use rustix::fs::{CWD, RenameFlags, renameat_with};
 use tempfile::Builder;
 
 use crate::{
+    first_boot::FirstBoot,
     native::{self, InstalledWad, Nand, StockIdentity},
     priiloader_payload,
     recipe::{
@@ -155,7 +156,8 @@ impl Network {
     }
 }
 
-/// Builds the image a factory-fresh console of this menu's region would have.
+/// Builds the image a factory-fresh console of this menu's region would have,
+/// with the files the Wii Menu adds the first time it starts.
 fn create_stock(
     seed: &mut StockSeed,
     menu: Menu,
@@ -169,6 +171,9 @@ fn create_stock(
             .with_context(|| format!("cannot install stock title {title_id} v{version}"))?;
     }
     nand.verify_stock(seed, menu)?;
+    let first_boot = FirstBoot::load()?;
+    (nand.create_entries(&first_boot.entries()))
+        .context("cannot write the Wii Menu's first-boot files")?;
     Ok((nand, identity))
 }
 

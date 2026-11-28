@@ -65,8 +65,14 @@ namespace working_image {
     const auto clusters = nand.GetFatsForFile(entry);
     if (clusters.size() != 1)
       throw std::runtime_error(std::string(name) + " must occupy one NAND cluster");
-    const quint32 first_page = quint32(clusters.first()) * 8;
-    for (quint32 page = first_page; page < first_page + 8; ++page)
-      if (!nand.CheckEcc(page)) throw std::runtime_error(std::string(name) + " page ECC is invalid");
+    check_file_ecc(nand, entry, name);
+  }
+
+  void check_file_ecc(NandBin& nand, quint16 entry, const char* name) {
+    for (const auto cluster : nand.GetFatsForFile(entry)) {
+      const quint32 first_page = quint32(cluster) * 8;
+      for (quint32 page = first_page; page < first_page + 8; ++page)
+        if (!nand.CheckEcc(page)) throw std::runtime_error(std::string(name) + " page ECC is invalid");
+    }
   }
 }

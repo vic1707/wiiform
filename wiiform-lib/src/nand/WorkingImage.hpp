@@ -26,4 +26,6 @@ namespace working_image {
                         int released_entries = 0, quint64 released_clusters = 0);
   // Throws unless the file occupies one cluster whose eight pages all pass their ECC.
   void check_single_cluster_ecc(NandBin& nand, quint16 entry, const char* name);
+  // Throws unless every page of every cluster the file occupies passes its ECC.
+  void check_file_ecc(NandBin& nand, quint16 entry, const char* name);
 }

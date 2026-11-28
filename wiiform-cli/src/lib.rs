@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 pub mod cli;
 mod ffi;
+pub mod first_boot;
 pub mod native;
 
 pub mod priiloader_payload;

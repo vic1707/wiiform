@@ -2442,6 +2442,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "wiiform-recipe",
+ "zip",
 ]
 
 [[package]]
