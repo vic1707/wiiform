@@ -13,9 +13,9 @@ namespace {
   constexpr quint64 cluster_size = 0x4000;
   // Large enough for every title a NAND can hold.
   constexpr quint64 uid_map_limit = 1024 * 1024;
-  constexpr auto rw = wiiform::Access::read_write;
-  constexpr auto read = wiiform::Access::read;
-  constexpr auto none = wiiform::Access::none;
+  constexpr auto read_write = wiiform::Access::read_write;
+  constexpr auto read_only = wiiform::Access::read;
+  constexpr auto no_access = wiiform::Access::none;
 
   auto hex8(quint32 value) -> std::string { return QString("%1").arg(value, 8, 16, QChar('0')).toStdString(); }
 
@@ -46,12 +46,12 @@ namespace title_data {
     const auto folder = [&](std::string path, std::uint32_t owner_uid, std::uint16_t owner_gid,
                             wiiform::Access group, wiiform::Access other) {
       paths.push_back(std::move(path));
-      entries.push_back({{}, owner_uid, owner_gid, true, rw, group, other, {}});
+      entries.push_back({{}, owner_uid, owner_gid, true, read_write, group, other, {}});
     };
-    if (!working_image::find_path(nand, QString::fromStdString(high))) folder(high, 0, 0, rw, read);
-    folder(base, 0, 0, rw, read);
-    folder(base + "/content", 0, 0, rw, none);
-    folder(base + "/data", uid, group_id, none, none);
+    if (!working_image::find_path(nand, QString::fromStdString(high))) folder(high, 0, 0, read_write, read_only);
+    folder(base, 0, 0, read_write, read_only);
+    folder(base + "/content", 0, 0, read_write, no_access);
+    folder(base + "/data", uid, group_id, no_access, no_access);
     for (const auto& entry : data_entries) {
       require(!entry.path.starts_with('/'), "A title data path must be relative: " + std::string(entry.path));
       paths.push_back(base + "/data/" + std::string(entry.path));
