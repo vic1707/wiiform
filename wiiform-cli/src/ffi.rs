@@ -378,6 +378,12 @@ pub mod bridge {
         ) -> Result<()>;
         fn apply_wifi_config(nand: &mut [u8], config: &[u8]) -> Result<()>;
         fn create_entries(nand: &mut [u8], entries: &[NewEntry<'_>]) -> Result<()>;
+        fn install_title_data(
+            nand: &mut [u8],
+            title_id: u64,
+            group_id: u16,
+            entries: &[NewEntry<'_>],
+        ) -> Result<()>;
         fn install_priiloader(nand: &mut [u8], app_bytes: &[u8]) -> Result<()>;
         fn install_priiloader_boot_file(
             nand: &mut [u8],

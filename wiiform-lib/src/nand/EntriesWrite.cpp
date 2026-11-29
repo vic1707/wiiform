@@ -46,17 +46,14 @@ namespace {
 }
 
 namespace nand_entries {
-  void create(std::span<std::uint8_t> image, std::span<const wiiform::NewEntry> entries) {
-    working_image::Image working(image);
-    auto& nand = working.nand;
-    std::vector<QString> paths;
+  auto plan(NandBin& nand, std::span<const wiiform::NewEntry> entries) -> Plan {
+    Plan planned;
     std::set<QString> new_directories;
-    quint64 clusters = 0;
     for (const auto& entry : entries) {
       const auto path = path_of(entry);
       const auto where = std::string(entry.path);
       require(!working_image::find_path(nand, path) &&
-                  std::find(paths.begin(), paths.end(), path) == paths.end(),
+                  std::find(planned.paths.begin(), planned.paths.end(), path) == planned.paths.end(),
               "NAND entry already exists: " + where);
       const auto parent = parent_of(path);
       const auto existing = working_image::find_path(nand, parent);
@@ -65,21 +62,26 @@ namespace nand_entries {
       require(!entry.directory || entry.data.empty(), "NAND directory cannot have data: " + where);
       require(entry.data.size() <= 0x7fffffff, "NAND file is too large: " + where);
       if (entry.directory) new_directories.insert(path);
-      clusters += (entry.data.size() + cluster_size - 1) / cluster_size;
-      paths.push_back(path);
+      planned.clusters += (entry.data.size() + cluster_size - 1) / cluster_size;
+      planned.paths.push_back(path);
     }
-    working_image::require_capacity(nand, working.layout.orphan_entries, int(entries.size()), clusters);
+    return planned;
+  }
 
+  void write(NandBin& nand, std::span<const wiiform::NewEntry> entries, const Plan& planned) {
     for (std::size_t i = 0; i < entries.size(); ++i) {
       const auto& entry = entries[i];
-      const auto id = nand.CreateEntry(paths[i], entry.uid, entry.gid, entry.directory ? NAND_DIR : NAND_FILE,
-                                       bits(entry.owner), bits(entry.group), bits(entry.other));
+      const auto id = nand.CreateEntry(planned.paths[i], entry.uid, entry.gid,
+                                       entry.directory ? NAND_DIR : NAND_FILE, bits(entry.owner),
+                                       bits(entry.group), bits(entry.other));
       require(id != 0, "Cannot create NAND entry " + std::string(entry.path));
       if (!entry.directory)
         require(nand.SetData(id, bytes(entry)), "Cannot write NAND file " + std::string(entry.path));
     }
-    require(nand.WriteMetaData(), "Cannot persist the new NAND entries");
+  }
 
+  void verify(std::span<std::uint8_t> image, std::span<const wiiform::NewEntry> entries, const Plan& planned,
+              const std::function<void(NandBin&)>& more) {
     const auto layout = inspect::validate_layout(image, false);
     nand_buffer::Device device{std::span<const std::uint8_t>(image)};
     NandBin reopened;
@@ -88,7 +90,7 @@ namespace nand_entries {
     for (std::size_t i = 0; i < entries.size(); ++i) {
       const auto& entry = entries[i];
       const auto where = std::string(entry.path);
-      const auto found = working_image::find_path(reopened, paths[i]);
+      const auto found = working_image::find_path(reopened, planned.paths[i]);
       require(found && found->attr == mode(entry) && found->wtf == 0 && found->uid == entry.uid &&
                   found->gid == entry.gid,
               "NAND entry metadata differs from the request: " + where);
@@ -97,5 +99,16 @@ namespace nand_entries {
               "NAND file readback differs from the requested bytes: " + where);
       working_image::check_file_ecc(reopened, found->index, where.c_str());
     }
+    if (more) more(reopened);
+  }
+
+  void create(std::span<std::uint8_t> image, std::span<const wiiform::NewEntry> entries) {
+    working_image::Image working(image);
+    auto& nand = working.nand;
+    const auto planned = plan(nand, entries);
+    working_image::require_capacity(nand, working.layout.orphan_entries, int(entries.size()), planned.clusters);
+    write(nand, entries, planned);
+    require(nand.WriteMetaData(), "Cannot persist the new NAND entries");
+    verify(image, entries, planned);
   }
 }

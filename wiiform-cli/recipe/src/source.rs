@@ -4,7 +4,7 @@ use std::{
     cell::RefCell,
     fmt,
     fs::{self, File},
-    io::Write,
+    io::{Read, Write},
     ops::RangeInclusive,
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
@@ -77,6 +77,13 @@ pub(crate) enum Source {
         #[schemars(with = "String", extend("contentEncoding" = "base64"))]
         Vec<u8>,
     ),
+    /// The file xz-compressed, then base64-encoded. Its sha256 is the
+    /// decompressed file's.
+    InlineXz(
+        #[serde(deserialize_with = "base64")]
+        #[schemars(with = "String", extend("contentEncoding" = "base64"))]
+        Vec<u8>,
+    ),
     /// An asset of a tagged GitHub release.
     Github(github::Asset),
 }
@@ -89,18 +96,26 @@ impl fmt::Display for Source {
         match self {
             Self::Path(path) => write!(formatter, "path {}", path.display()),
             Self::Url(url) => write!(formatter, "url {url}"),
-            Self::Inline(bytes) => {
-                // Nine bytes are twelve base64 characters, with no padding.
-                let shown = STANDARD.encode(&bytes[..bytes.len().min(9)]);
-                let more = if bytes.len() > 9 { "…" } else { "" };
-                write!(formatter, "inline {shown}{more}")
-            }
+            Self::Inline(bytes) => write!(formatter, "inline {}", Shown(bytes)),
+            Self::InlineXz(bytes) => write!(formatter, "inline_xz {}", Shown(bytes)),
             Self::Github(asset) => write!(
                 formatter,
                 "github {} {} {}",
                 asset.repo, asset.tag, asset.asset
             ),
         }
+    }
+}
+
+/// The start of an inline file's base64, as the recipe spells it.
+struct Shown<'a>(&'a [u8]);
+
+impl fmt::Display for Shown<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        // Nine bytes are twelve base64 characters, with no padding.
+        let shown = STANDARD.encode(&self.0[..self.0.len().min(9)]);
+        let more = if self.0.len() > 9 { "…" } else { "" };
+        write!(formatter, "{shown}{more}")
     }
 }
 
@@ -147,7 +162,7 @@ impl Source {
     /// bytes are then whatever the recipe's author put there, so a SHA-256 is
     /// only checked when given.
     fn is_local(&self) -> bool {
-        matches!(self, Self::Path(_) | Self::Inline(_))
+        matches!(self, Self::Path(_) | Self::Inline(_) | Self::InlineXz(_))
     }
 
     /// Reads the file into memory, refusing one whose size is outside
@@ -183,6 +198,11 @@ impl Source {
                 (bytes, None)
             }
             Self::Inline(bytes) => (bytes, None),
+            Self::InlineXz(compressed) => {
+                let mut bytes = Vec::new();
+                unxz(&compressed, &mut bytes, *bounds.end() as u64)?;
+                (bytes, None)
+            }
             Self::Github(asset) => {
                 let release = asset.find()?;
                 let bytes = fetch(&release.url, *bounds.end())
@@ -225,6 +245,14 @@ impl Source {
                 Some(expected) => store(expected, |out| Ok(out.write_all(&bytes)?)),
                 None => store_bytes(&bytes),
             },
+            Self::InlineXz(compressed) => match sha256 {
+                Some(expected) => store(expected, |out| unxz(&compressed, out, u64::MAX)),
+                None => {
+                    let mut pending = Pending::create()?;
+                    unxz(&compressed, &mut pending, u64::MAX)?;
+                    pending.finish(None)
+                }
+            },
             Self::Github(asset) => {
                 let release = asset.find()?;
                 let expected =
@@ -234,6 +262,23 @@ impl Source {
             }
         }
     }
+}
+
+/// Largest xz dictionary accepted, as for seeds.
+const XZ_MEMORY_KIB: u32 = 128 * 1024;
+
+/// Decompresses one whole xz stream into `out`, refusing more than `limit`
+/// bytes or anything after the stream.
+fn unxz(compressed: &[u8], out: &mut impl Write, limit: u64) -> Result<()> {
+    let mut decoder = lzma_rust2::XzReader::new_mem_limit(compressed, false, XZ_MEMORY_KIB);
+    let written = std::io::copy(&mut (&mut decoder).take(limit.saturating_add(1)), out)
+        .context("cannot decompress the inline_xz file")?;
+    ensure!(written <= limit, "file has an unsupported size");
+    ensure!(
+        decoder.into_inner().is_empty(),
+        "the inline_xz file has bytes after its xz stream"
+    );
+    Ok(())
 }
 
 /// The SHA-256 a file must have: the recipe's, which must agree with the one its

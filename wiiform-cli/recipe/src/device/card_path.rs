@@ -32,6 +32,13 @@ impl CardPath {
         Ok(joined)
     }
 
+    /// This path and the folders holding it, up to the root's child.
+    pub(crate) fn ancestors(&self) -> impl Iterator<Item = CardPath> + '_ {
+        (1..=self.0.len())
+            .rev()
+            .map(|len| Self(self.0[..len].to_vec()))
+    }
+
     /// The path as FAT compares it: ignoring case.
     pub fn folded(&self) -> String {
         self.to_string().to_lowercase()

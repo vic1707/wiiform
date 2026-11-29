@@ -18,6 +18,8 @@ use anyhow::{Context, Result, ensure};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::save::wii::WiiSaves;
+
 use self::{
     bootmii::Bootmii, hbc::Hbc, menu::Menu, priiloader::Priiloader, remove::RemovableChannel,
     rvloader::Rvloader, setup::Setup, titles::Titles, wifi::Wifi, wiimotes::Wiimotes,
@@ -59,6 +61,11 @@ pub struct Nand {
     /// Optional registered Wiimotes, copied from the seed. Requires `setup`.
     #[serde(default)]
     pub wiimotes: Option<Wiimotes>,
+    /// Optional Wii disc game saves, keyed by the six-character disc ID, put in
+    /// the NAND as if the game had made them. RVLoader reads them when the
+    /// game's `usb_saves` is off.
+    #[serde(default)]
+    pub saves: Option<WiiSaves>,
 }
 
 impl Nand {

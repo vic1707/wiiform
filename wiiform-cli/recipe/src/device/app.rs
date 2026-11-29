@@ -27,6 +27,13 @@ enum Content {
         #[schemars(with = "String", extend("contentEncoding" = "base64"))]
         Vec<u8>,
     ),
+    /// The archive xz-compressed, then base64-encoded; sha256 is the
+    /// decompressed archive's.
+    InlineXz(
+        #[serde(deserialize_with = "crate::source::base64")]
+        #[schemars(with = "String", extend("contentEncoding" = "base64"))]
+        Vec<u8>,
+    ),
     /// An archive attached to a tagged GitHub release.
     Github(github::Asset),
     /// Loose files instead of an archive, by path inside the app folder.
@@ -89,6 +96,7 @@ impl App {
             Content::Path(path) => Source::Path(path),
             Content::Url(url) => Source::Url(url),
             Content::Inline(bytes) => Source::Inline(bytes),
+            Content::InlineXz(bytes) => Source::InlineXz(bytes),
             Content::Github(asset) => Source::Github(asset),
         };
         let archive = source.stage(self.sha256)?;

@@ -106,6 +106,19 @@
           ]
         },
         {
+          "description": "The archive xz-compressed, then base64-encoded; sha256 is the\ndecompressed archive's.",
+          "type": "object",
+          "properties": {
+            "inline_xz": {
+              "type": "string",
+              "contentEncoding": "base64"
+            }
+          },
+          "required": [
+            "inline_xz"
+          ]
+        },
+        {
           "description": "An archive attached to a tagged GitHub release.",
           "type": "object",
           "properties": {
@@ -313,6 +326,19 @@
               ]
             },
             {
+              "description": "The file xz-compressed, then base64-encoded. Its sha256 is the\ndecompressed file's.",
+              "type": "object",
+              "properties": {
+                "inline_xz": {
+                  "type": "string",
+                  "contentEncoding": "base64"
+                }
+              },
+              "required": [
+                "inline_xz"
+              ]
+            },
+            {
               "description": "An asset of a tagged GitHub release.",
               "type": "object",
               "properties": {
@@ -448,6 +474,19 @@
           ]
         },
         {
+          "description": "The file xz-compressed, then base64-encoded. Its sha256 is the\ndecompressed file's.",
+          "type": "object",
+          "properties": {
+            "inline_xz": {
+              "type": "string",
+              "contentEncoding": "base64"
+            }
+          },
+          "required": [
+            "inline_xz"
+          ]
+        },
+        {
           "description": "An asset of a tagged GitHub release.",
           "type": "object",
           "properties": {
@@ -527,6 +566,19 @@
           },
           "required": [
             "inline"
+          ]
+        },
+        {
+          "description": "A prebuilt cIOS WAD, xz-compressed then base64-encoded; sha256 is the\ndecompressed WAD's.",
+          "type": "object",
+          "properties": {
+            "inline_xz": {
+              "type": "string",
+              "contentEncoding": "base64"
+            }
+          },
+          "required": [
+            "inline_xz"
           ]
         },
         {
@@ -694,6 +746,20 @@
     "Folder": {
       "description": "A glob over the archive's folders (`*`, `**`, `?`, `[…]`, `{a,b}`; `*`\nstops at `/`) that must match exactly one, such as `\"*/wii/gcmm-dark\"`.\nThat folder's files become apps/<name>/; the rest of the archive is left out.",
       "type": "string"
+    },
+    "GcCards": {
+      "description": "Memory cards built from `.gci` saves, keyed by the game's four-character\nID. Each game gets its own card, holding the files listed for it.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "patternProperties": {
+        "^[A-Z0-9]{4}$": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pinned"
+          }
+        }
+      }
     },
     "GithubAsset": {
       "description": "An asset of a tagged GitHub release.",
@@ -972,6 +1038,19 @@
           ]
         },
         {
+          "description": "The file xz-compressed, then base64-encoded. Its sha256 is the\ndecompressed file's.",
+          "type": "object",
+          "properties": {
+            "inline_xz": {
+              "type": "string",
+              "contentEncoding": "base64"
+            }
+          },
+          "required": [
+            "inline_xz"
+          ]
+        },
+        {
           "description": "An asset of a tagged GitHub release.",
           "type": "object",
           "properties": {
@@ -990,6 +1069,24 @@
         ]
       },
       "unevaluatedProperties": false
+    },
+    "LooseFiles": {
+      "description": "A save as loose files.",
+      "type": "object",
+      "properties": {
+        "archive": {
+          "description": "An archive (zip or RAR) of the save's files: the folder holding\nbanner.bin becomes the save's data folder. Files and folders get\nread-write access for the owner, group and others.",
+          "$ref": "#/$defs/Pinned"
+        },
+        "title_type": {
+          "description": "The game's title type, which a data.bin records but loose files do not:\n`disc` (00010000, most games) or `game_channel` (00010004, games with a\nNAND channel such as Mario Kart Wii). Defaults to `disc`.",
+          "$ref": "#/$defs/TitleType"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "archive"
+      ]
     },
     "Menu": {
       "description": "Stock System Menu version used by the generated image.",
@@ -1075,6 +1172,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Rvloader"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "saves": {
+          "description": "Optional Wii disc game saves, keyed by the six-character disc ID, put in\nthe NAND as if the game had made them. RVLoader reads them when the\ngame's `usb_saves` is off.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WiiSaves"
             },
             {
               "type": "null"
@@ -1549,6 +1657,19 @@
           },
           "required": [
             "inline"
+          ]
+        },
+        {
+          "description": "The file xz-compressed, then base64-encoded. Its sha256 is the\ndecompressed file's.",
+          "type": "object",
+          "properties": {
+            "inline_xz": {
+              "type": "string",
+              "contentEncoding": "base64"
+            }
+          },
+          "required": [
+            "inline_xz"
           ]
         },
         {
@@ -2028,6 +2149,35 @@
         "redirect"
       ]
     },
+    "RvloaderSaves": {
+      "description": "Saves on the drive: Wii saves in RVLoader's emulated NAND, GameCube saves\nas Nintendont memory cards.",
+      "type": "object",
+      "properties": {
+        "gc": {
+          "description": "GameCube saves: each game's .gci files, keyed by its four-character ID,\ngathered into the 59-block memory card Nintendont reads,\n/saves/<ID>.raw.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GcCards"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wii": {
+          "description": "Wii disc game saves, keyed by the six-character disc ID, written to\n/rvloader/Hiidra/emunand/title/<type>/<game>/data/. RVLoader reads\nthem when the game's `usb_saves` is on. The title also gets the empty\ncontent/ folder and /rvloader/Hiidra/emunand/ticket/<type>/, as\nRVLoader makes them for a title it creates.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WiiSaves"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "RvloaderSettings": {
       "description": "RVLoader's settings: its own config, and each game's.",
       "type": "object",
@@ -2056,6 +2206,17 @@
               "$ref": "#/$defs/RvloaderGame"
             }
           }
+        },
+        "saves": {
+          "description": "Saves for RVLoader's games: Wii saves in its emulated NAND, GameCube\nsaves as Nintendont memory cards.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RvloaderSaves"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -2079,6 +2240,16 @@
           "required": [
             "games"
           ]
+        },
+        {
+          "properties": {
+            "saves": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "saves"
+          ]
         }
       ]
     },
@@ -2089,6 +2260,37 @@
         "off",
         "on",
         "auto"
+      ]
+    },
+    "SaveFile": {
+      "description": "A Wii save, as a recipe gives it.",
+      "oneOf": [
+        {
+          "description": "data.bin, the file the Wii Menu's Data Management copies to an SD card\n(private/wii/title/<4 characters>/data.bin). Its files keep the access\nit records.",
+          "type": "object",
+          "properties": {
+            "data_bin": {
+              "$ref": "#/$defs/Pinned"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "data_bin"
+          ]
+        },
+        {
+          "description": "The save's files: an archive, and the game's title type.",
+          "type": "object",
+          "properties": {
+            "files": {
+              "$ref": "#/$defs/LooseFiles"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "files"
+          ]
+        }
       ]
     },
     "SdDevice": {
@@ -2250,6 +2452,21 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{1,32}$"
     },
+    "TitleType": {
+      "description": "The type of title a disc game is, which its disc's TMD sets: the upper half\nof its title ID.",
+      "oneOf": [
+        {
+          "description": "00010000: most disc games.",
+          "type": "string",
+          "const": "disc"
+        },
+        {
+          "description": "00010004: a game with a channel of its own on the NAND, such as Mario\nKart Wii.",
+          "type": "string",
+          "const": "game_channel"
+        }
+      ]
+    },
     "Titles": {
       "description": "Titles to install on top of the stock menu.",
       "type": "object",
@@ -2385,6 +2602,19 @@
           ]
         },
         {
+          "description": "The file xz-compressed, then base64-encoded. Its sha256 is the\ndecompressed file's.",
+          "type": "object",
+          "properties": {
+            "inline_xz": {
+              "type": "string",
+              "contentEncoding": "base64"
+            }
+          },
+          "required": [
+            "inline_xz"
+          ]
+        },
+        {
           "description": "An asset of a tagged GitHub release.",
           "type": "object",
           "properties": {
@@ -2434,6 +2664,17 @@
         "verbose",
         "spinning_disc"
       ]
+    },
+    "WiiSaves": {
+      "description": "Wii saves, keyed by each game's six-character disc ID.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "patternProperties": {
+        "^[A-Z0-9]{6}$": {
+          "$ref": "#/$defs/SaveFile"
+        }
+      }
     },
     "Wiimotes": {
       "description": "The registered Wiimotes, copied from the seed's console.",

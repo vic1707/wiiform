@@ -8,7 +8,7 @@ mod extract;
 mod rvloader;
 
 use std::{
-    collections::{BTreeMap, HashSet, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, HashSet, btree_map::Entry},
     fmt,
     marker::PhantomData,
 };
@@ -50,7 +50,9 @@ trait Kind: 'static {
     /// The files the settings write, by path.
     fn files(settings: &Self::Settings) -> Result<Vec<(CardPath, Vec<u8>)>>;
     /// Folders the settings name, which the device must hold files in.
-    fn folders(settings: &Self::Settings) -> Result<Vec<CardPath>>;
+    fn named_folders(settings: &Self::Settings) -> Result<Vec<CardPath>>;
+    /// Folders the settings make, which the device holds even when empty.
+    fn made_folders(settings: &Self::Settings) -> Result<Vec<CardPath>>;
 }
 
 /// The SD card. BootMii reads its settings from the card, so `bootmii` goes here.
@@ -70,7 +72,11 @@ impl Kind for Sd {
         Ok(vec![settings.file()?])
     }
 
-    fn folders(_: &BootmiiIni) -> Result<Vec<CardPath>> {
+    fn named_folders(_: &BootmiiIni) -> Result<Vec<CardPath>> {
+        Ok(Vec::new())
+    }
+
+    fn made_folders(_: &BootmiiIni) -> Result<Vec<CardPath>> {
         Ok(Vec::new())
     }
 }
@@ -84,8 +90,12 @@ impl Kind for Usb {
         settings.files()
     }
 
-    fn folders(settings: &RvloaderSettings) -> Result<Vec<CardPath>> {
-        settings.folders()
+    fn named_folders(settings: &RvloaderSettings) -> Result<Vec<CardPath>> {
+        settings.named_folders()
+    }
+
+    fn made_folders(settings: &RvloaderSettings) -> Result<Vec<CardPath>> {
+        settings.made_folders()
     }
 }
 
@@ -132,6 +142,7 @@ pub(crate) struct UsbDevice {
 #[derive(Debug)]
 pub struct Device<K> {
     files: BTreeMap<CardPath, Blob>,
+    folders: BTreeSet<CardPath>,
     notices: Vec<String>,
     kind: PhantomData<K>,
 }
@@ -140,6 +151,11 @@ impl<K> Device<K> {
     /// Every file, by path from the device's root.
     pub fn files(&self) -> &BTreeMap<CardPath, Blob> {
         &self.files
+    }
+
+    /// Folders the device holds even when no file lies in them.
+    pub fn folders(&self) -> &BTreeSet<CardPath> {
+        &self.folders
     }
 
     /// One line per file that entries wrote more than once, naming the entry
@@ -167,7 +183,8 @@ impl<'de, K: Kind> Visitor<'de> for DeviceVisitor<K> {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Device<K>, A::Error> {
         let mut entries = Vec::new();
         let mut keys = HashSet::new();
-        let mut folders = Vec::new();
+        let mut named = Vec::new();
+        let mut made = BTreeSet::new();
         while let Some(key) = map.next_key::<String>()? {
             ensure_custom::<A::Error>(keys.insert(key.clone()), || {
                 format!("{key} is listed twice")
@@ -178,7 +195,8 @@ impl<'de, K: Kind> Visitor<'de> for DeviceVisitor<K> {
                 other if other == K::KEY => {
                     let settings: K::Settings = map.next_value()?;
                     let files = K::files(&settings).map_err(fail)?;
-                    folders.extend(K::folders(&settings).map_err(fail)?);
+                    named.extend(K::named_folders(&settings).map_err(fail)?);
+                    made.extend(K::made_folders(&settings).map_err(fail)?);
                     push(&mut entries, K::SOURCE, generated(files).map_err(fail)?);
                 }
                 _ => {
@@ -188,7 +206,7 @@ impl<'de, K: Kind> Visitor<'de> for DeviceVisitor<K> {
         }
         let (files, notices) = resolve(entries, source::collisions()).map_err(fail)?;
         // A setting that names a folder, such as a theme, needs the folder's files.
-        for folder in folders {
+        for folder in named {
             let prefix = format!("{}/", folder.folded());
             ensure_custom::<A::Error>(
                 files.keys().any(|path| path.folded().starts_with(&prefix)),
@@ -199,8 +217,20 @@ impl<'de, K: Kind> Visitor<'de> for DeviceVisitor<K> {
                 },
             )?;
         }
+        // A folder cannot be a file, nor lie below one.
+        let file_paths: HashSet<String> = files.keys().map(CardPath::folded).collect();
+        for folder in &made {
+            if let Some(file) =
+                (folder.ancestors()).find(|path| file_paths.contains(&path.folded()))
+            {
+                return Err(de::Error::custom(format!(
+                    "{folder} must be a folder, but {file} is a file"
+                )));
+            }
+        }
         Ok(Device {
             files,
+            folders: made,
             notices,
             kind: PhantomData,
         })

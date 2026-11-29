@@ -30,6 +30,13 @@ enum Package {
         #[schemars(with = "String", extend("contentEncoding" = "base64"))]
         Vec<u8>,
     ),
+    /// A prebuilt cIOS WAD, xz-compressed then base64-encoded; sha256 is the
+    /// decompressed WAD's.
+    InlineXz(
+        #[serde(deserialize_with = "crate::source::base64")]
+        #[schemars(with = "String", extend("contentEncoding" = "base64"))]
+        Vec<u8>,
+    ),
     /// A prebuilt cIOS WAD attached to a tagged GitHub release.
     Github(github::Asset),
     /// A d2x release archive (installer, modules and ciosmaps.xml): the cIOS is
@@ -90,6 +97,7 @@ impl CiosFile {
             Package::Path(path) => prebuilt(Source::Path(path))?,
             Package::Url(url) => prebuilt(Source::Url(url))?,
             Package::Inline(bytes) => prebuilt(Source::Inline(bytes))?,
+            Package::InlineXz(bytes) => prebuilt(Source::InlineXz(bytes))?,
             Package::Github(asset) => prebuilt(Source::Github(asset))?,
             Package::D2x(release) => {
                 ensure!(

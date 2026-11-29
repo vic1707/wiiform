@@ -327,6 +327,22 @@ fn build_with(
         )?;
     }
 
+    if let Some(saves) = &recipe.nand.saves {
+        for (id, save) in saves.iter() {
+            let entries: Vec<native::NewEntry<'_>> = (save.entries().iter())
+                .map(|entry| native::NewEntry {
+                    path: &entry.path,
+                    uid: 0,
+                    gid: 0,
+                    access: entry.access,
+                    data: entry.data.as_deref(),
+                })
+                .collect();
+            nand.install_title_data(save.title_id(), id.group_id(), &entries)
+                .with_context(|| format!("cannot put the save of {id} in the NAND"))?;
+        }
+    }
+
     nand.verify_generated_nand(&identity)
         .context("cannot verify generated NAND")?;
     publish_bundle(
@@ -495,6 +511,11 @@ fn publish_bundle(
 }
 
 fn write_tree<K>(root: &Path, device: &Device<K>) -> Result<()> {
+    for path in device.folders() {
+        let target = path.under(root);
+        fs::create_dir_all(&target)
+            .with_context(|| format!("cannot create {}", target.display()))?;
+    }
     for (path, blob) in device.files() {
         let target = path.under(root);
         let parent = target.parent().context("file has no parent directory")?;

@@ -516,6 +516,73 @@ namespace {
     refused({file("/shared2/later/a"), directory("/shared2/later")}, "parent directory first");
   }
 
+  void test_install_title_data(const QString& temporary_path) {
+    const auto nand_path = QDir(temporary_path).filePath("title-data-nand.bin");
+    create_empty_nand(nand_path);
+    auto image = read_bytes(nand_path, nand_file_size);
+    using wiiform::Access;
+    constexpr std::uint64_t title_id = 0x00010000'524d4350ULL;  // RMCP
+    constexpr std::uint16_t group_id = 0x3031;                   // maker 01
+    std::vector<std::uint8_t> save(0x5000);
+    for (std::size_t i = 0; i < save.size(); ++i) save[i] = std::uint8_t(i * 13);
+    const std::vector<std::uint8_t> banner{9, 8, 7};
+    const std::vector<wiiform::NewEntry> entries{
+        {"banner.bin", 0, 0, false, Access::read_write, Access::read_write, Access::none, banner},
+        {"dir", 7, 7, true, Access::read_write, Access::read_write, Access::read_write, {}},
+        {"dir/rksys.dat", 7, 7, false, Access::read_write, Access::read, Access::none, save},
+    };
+    wiiform::install_title_data(image, title_id, group_id, entries);
+    {
+      working_image::Image working(image);
+      auto& nand = working.nand;
+      UIDmap uid_map(working_image::read_authenticated_file(nand, "/sys/uid.sys", 1024 * 1024));
+      const auto uid = uid_map.GetUid(title_id, false);
+      check(uid != 0, "The title has no uid.sys entry");
+      const auto expect = [&](const QString& path, quint32 owner, quint16 group, quint8 attr, const char* what) {
+        const auto found = working_image::find_path(nand, path);
+        check(found && found->uid == owner && found->gid == group && found->attr == attr, what);
+      };
+      expect("/title/00010000", 0, 0, NAND_ATTR(NAND_DIR, NAND_RW, NAND_RW, NAND_READ),
+             "The title-type folder has the wrong metadata");
+      expect("/title/00010000/524d4350", 0, 0, NAND_ATTR(NAND_DIR, NAND_RW, NAND_RW, NAND_READ),
+             "The title folder has the wrong metadata");
+      expect("/title/00010000/524d4350/content", 0, 0, NAND_ATTR(NAND_DIR, NAND_RW, NAND_RW, 0),
+             "The content folder has the wrong metadata");
+      expect("/title/00010000/524d4350/data", uid, group_id, NAND_ATTR(NAND_DIR, NAND_RW, 0, 0),
+             "The data folder has the wrong metadata");
+      expect("/title/00010000/524d4350/data/banner.bin", uid, group_id, NAND_ATTR(NAND_FILE, NAND_RW, NAND_RW, 0),
+             "A save file does not belong to the title");
+      expect("/title/00010000/524d4350/data/dir", uid, group_id, NAND_ATTR(NAND_DIR, NAND_RW, NAND_RW, NAND_RW),
+             "A save folder does not belong to the title");
+      expect("/title/00010000/524d4350/data/dir/rksys.dat", uid, group_id,
+             NAND_ATTR(NAND_FILE, NAND_RW, NAND_READ, 0), "A save file has the wrong metadata");
+      check(working_image::read_authenticated_file(nand, "/title/00010000/524d4350/data/dir/rksys.dat",
+                                                   save.size()) ==
+                QByteArray(reinterpret_cast<const char*>(save.data()), int(save.size())),
+            "A save file reads back different bytes");
+    }
+
+    const auto refused = [&](std::uint64_t title, std::vector<wiiform::NewEntry> request, const char* text) {
+      rejects_unchanged(image, [&] { wiiform::install_title_data(image, title, group_id, request); }, text,
+                        "A refused title data install changed the NAND buffer");
+    };
+    const auto file = [&](std::string_view path) {
+      return wiiform::NewEntry{path, 0, 0, false, Access::read_write, Access::none, Access::none, banner};
+    };
+    refused(title_id, {file("banner.bin")}, "folder already exists");
+    refused(0x00010000'52534245ULL, {file("/banner.bin")}, "must be relative");
+    refused(0x00010000'52534245ULL, {file("thirteen_long")}, "names of 1 to 12");
+    refused(0x00010000'52534245ULL, {file("missing/a")}, "parent directory first");
+    const auto free_clusters = [&] {
+      working_image::Image working(image);
+      return working.nand.GetFats().count(0xfffe);
+    }();
+    const std::vector<std::uint8_t> too_big(std::size_t(free_clusters) * 0x4000);
+    refused(0x00010000'52534245ULL,
+            {{"big", 0, 0, false, Access::read_write, Access::none, Access::none, too_big}},
+            "Insufficient NAND space");
+  }
+
   void test_entry_capacity(std::span<std::uint8_t> image) {
     const auto free_clusters = [&] {
       working_image::Image working(image);
@@ -712,6 +779,7 @@ int main(int argc, char** argv) {
     test_wide_directory_layout(temporary.path());
     test_wad_installation(temporary.path());
     test_create_entries(temporary.path());
+    test_install_title_data(temporary.path());
     test_shared_wad_matching(temporary.path());
     test_cios_installation(temporary.path());
     std::cout << "NAND buffer capacity, rejection, and WAD matching checks passed\n";

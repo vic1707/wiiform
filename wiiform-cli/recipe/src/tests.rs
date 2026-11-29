@@ -1877,6 +1877,452 @@ fn rvloader_config_needs_its_theme_on_the_drive_and_a_valid_name() {
         refused("usb: {rvloader: {config: {theme: \"../x\"}}}").contains("not a theme folder name")
     );
     assert!(refused("usb: {rvloader: {config: {}}}").contains("sets no key"));
-    assert!(refused("usb: {rvloader: {}}").contains("neither config nor games"));
+    assert!(refused("usb: {rvloader: {}}").contains("none of config, games and saves"));
     assert!(refused("usb: {rvloader: {games: {}}}").contains("lists no games"));
+}
+
+/// `bytes` xz-compressed, as `inline_xz` takes them.
+fn xz(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut writer =
+        lzma_rust2::XzWriter::new(Vec::new(), lzma_rust2::XzOptions::with_preset(1)).unwrap();
+    writer.write_all(bytes).unwrap();
+    writer.finish().unwrap()
+}
+
+#[test]
+fn inline_xz_holds_a_compressed_file() -> Result<()> {
+    let file = b"compressible ".repeat(400);
+    let packed = xz(&file);
+    assert!(packed.len() < file.len() / 10);
+    let bundle = |compressed: &[u8], sha256: &str| {
+        card(&format!(
+            "{{bundles: [{{inline_xz: {}, sha256: {sha256}, to: a/b}}]}}",
+            STANDARD.encode(compressed)
+        ))
+    };
+    assert_eq!(
+        bundle(&packed, &sha(&file))?,
+        [("/a/b".to_owned(), file.clone())]
+    );
+    // The SHA-256 is the decompressed file's.
+    assert!(message(bundle(&packed, &sha(&packed))).contains("does not match its SHA-256"));
+    // A file already stored under its SHA-256 is not decompressed again, so
+    // this check needs a file of its own.
+    let other = b"never stored ".repeat(300);
+    let trailing = [&xz(&other)[..], b"x"].concat();
+    assert!(message(bundle(&trailing, &sha(&other))).contains("bytes after its xz stream"));
+    assert!(
+        message(bundle(b"not xz", &sha(b"label check"))).contains(&format!(
+            "bundle inline_xz {}: ",
+            STANDARD.encode(b"not xz")
+        ))
+    );
+    // Without a SHA-256, as a local file may be given.
+    let unpinned = card(&format!(
+        "{{bundles: [{{inline_xz: {}, to: c}}]}}",
+        STANDARD.encode(&packed)
+    ))?;
+    assert_eq!(unpinned, [("/c".to_owned(), file.clone())]);
+    // Apps take a compressed archive the same way.
+    let zip = zip_of(&[("apps/App/boot.dol", b"dol")], &[]);
+    let app = card(&format!(
+        "{{apps: {{App: {{inline_xz: {}, sha256: {}}}}}}}",
+        STANDARD.encode(xz(&zip)),
+        sha(&zip)
+    ))?;
+    assert_eq!(paths(&app), ["/apps/App/boot.dol"]);
+    Ok(())
+}
+
+/// A data.bin as the Wii Menu writes it for `title`: a banner, then
+/// `entries` as (name, permissions, data, or `None` for a folder).
+fn data_bin(title: u64, entries: &[(&str, u8, Option<&[u8]>)]) -> Vec<u8> {
+    use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::NoPadding};
+    use md5::{Digest, Md5};
+
+    use crate::save::wii::{MD5_BLANKER, SD_IV, SD_KEY};
+    let encrypt = |iv: [u8; 16], data: &mut [u8]| {
+        let length = data.len();
+        cbc::Encryptor::<aes::Aes128>::new(&SD_KEY.into(), &iv.into())
+            .encrypt_padded::<NoPadding>(data, length)
+            .unwrap();
+    };
+    let banner_size = 0x72A0_usize;
+    let mut header = vec![0u8; 0xF0C0];
+    header[0..8].copy_from_slice(&title.to_be_bytes());
+    header[8..12].copy_from_slice(&(banner_size as u32).to_be_bytes());
+    header[0x0C] = 0x3C;
+    for (index, byte) in header[0x20..0x20 + banner_size].iter_mut().enumerate() {
+        *byte = (index % 249) as u8;
+    }
+    header[0x0E..0x1E].copy_from_slice(&MD5_BLANKER);
+    let md5 = Md5::digest(&header);
+    header[0x0E..0x1E].copy_from_slice(&md5);
+    encrypt(SD_IV, &mut header);
+
+    let mut files = Vec::new();
+    for (index, (name, permissions, data)) in entries.iter().enumerate() {
+        let mut file = vec![0u8; 0x80];
+        file[0..4].copy_from_slice(&0x03AD_F17E_u32.to_be_bytes());
+        let size = data.map_or(0, <[u8]>::len);
+        file[4..8].copy_from_slice(&(size as u32).to_be_bytes());
+        file[8] = *permissions;
+        file[0x0A] = if data.is_some() { 1 } else { 2 };
+        file[0x0B..0x0B + name.len()].copy_from_slice(name.as_bytes());
+        let iv = [index as u8 + 1; 16];
+        file[0x50..0x60].copy_from_slice(&iv);
+        if let Some(data) = data {
+            let mut padded = data.to_vec();
+            padded.resize(size.next_multiple_of(0x40), 0);
+            encrypt(iv, &mut padded);
+            file.extend(padded);
+        }
+        files.extend(file);
+    }
+    let mut backup = vec![0u8; 0x80];
+    backup[0..4].copy_from_slice(&0x70_u32.to_be_bytes());
+    backup[4..8].copy_from_slice(&0x426B_0001_u32.to_be_bytes());
+    backup[0x0C..0x10].copy_from_slice(&(entries.len() as u32).to_be_bytes());
+    backup[0x10..0x14].copy_from_slice(&(files.len() as u32).to_be_bytes());
+    backup[0x1C..0x20].copy_from_slice(&(files.len() as u32 + 0x3C0).to_be_bytes());
+    [header, backup, files, vec![0; 0x3C0]].concat()
+}
+
+/// One save entry: its path, access and data.
+type SavedEntry = (String, [crate::save::Access; 3], Option<Vec<u8>>);
+
+/// The title and entries of a recipe's one NAND save.
+fn titled_save(saves: &str) -> Result<(u64, Vec<SavedEntry>)> {
+    let nand = read(&format!("menu: 4.3E\nsaves: {saves}"))?;
+    let saves = nand.saves.expect("the recipe has saves");
+    let (_, save) = saves.iter().next().expect("one save");
+    let entries = (save.entries().iter())
+        .map(|entry| (entry.path.clone(), entry.access, entry.data.clone()))
+        .collect();
+    Ok((save.title_id().as_u64(), entries))
+}
+
+/// The entries of a recipe's one NAND save.
+fn nand_save(saves: &str) -> Result<Vec<SavedEntry>> {
+    titled_save(saves).map(|(_, entries)| entries)
+}
+
+#[test]
+fn wii_saves_decode_data_bin() -> Result<()> {
+    use crate::save::{
+        Access::{None as No, Read, ReadWrite},
+        id::{TitleType, WiiDiscId},
+    };
+    let rksys = noise(0x2BC0);
+    let bin = data_bin(
+        0x0001_0000_524D_4350,
+        &[
+            ("rksys.dat", 0x34, Some(&rksys)),
+            ("dir", 0x3C, None),
+            ("dir/a", 0x30, Some(b"a")),
+        ],
+    );
+    let save = |id: &str, bytes: &[u8]| {
+        nand_save(&format!(
+            "{{{id}: {{data_bin: {{{}}}}}}}",
+            inline_file(bytes)
+        ))
+    };
+    let entries = save("RMCP01", &bin)?;
+    assert_eq!(
+        (entries.iter())
+            .map(|(path, access, _)| (path.as_str(), *access))
+            .collect::<Vec<_>>(),
+        [
+            ("banner.bin", [ReadWrite, ReadWrite, No]),
+            ("dir", [ReadWrite, ReadWrite, No]),
+            ("dir/a", [ReadWrite, No, No]),
+            ("rksys.dat", [ReadWrite, Read, No]),
+        ]
+    );
+    assert_eq!(entries[0].2.as_ref().map(Vec::len), Some(0x72A0));
+    assert_eq!(entries[1].2, None);
+    assert_eq!(entries[2].2.as_deref(), Some(&b"a"[..]));
+    assert_eq!(entries[3].2.as_deref(), Some(&rksys[..]));
+
+    let id = WiiDiscId::try_from("RMCP01".to_owned())?;
+    assert_eq!(id.title_id(TitleType::Disc).as_u64(), 0x0001_0000_524D_4350);
+    assert_eq!(
+        id.title_id(TitleType::GameChannel).as_u64(),
+        0x0001_0004_524D_4350
+    );
+    assert_eq!(id.group_id(), 0x3031);
+    let got = message(save("RSBE01", &bin));
+    assert!(
+        got.contains("save RSBE01: data.bin is the save of title 00010000524d4350, not of the disc game RSBE01"),
+        "{got}"
+    );
+    // Mario Kart Wii is a game-channel title: the data.bin says so.
+    let channel_game = data_bin(0x0001_0004_524D_4350, &[("rksys.dat", 0x34, Some(b"r"))]);
+    let (title, _) = titled_save(&format!(
+        "{{RMCP01: {{data_bin: {{{}}}}}}}",
+        inline_file(&channel_game)
+    ))?;
+    assert_eq!(title, 0x0001_0004_524D_4350);
+    let channel = data_bin(0x0001_0001_524D_4350, &[("a", 0x30, Some(b"a"))]);
+    assert!(
+        message(save("RMCP01", &channel)).contains("title 00010001524d4350, not of the disc game")
+    );
+    let mut damaged = bin.clone();
+    damaged[0x100] ^= 1;
+    assert!(message(save("RMCP01", &damaged)).contains("fails its header check"));
+    let mut bad_entry = bin.clone();
+    bad_entry[0xF140] ^= 1;
+    assert!(message(save("RMCP01", &bad_entry)).contains("entry 0 has a damaged header"));
+    assert!(message(save("RMCP01", &bin[..bin.len() - 0x400])).contains("ends inside"));
+    let long = data_bin(
+        0x0001_0000_524D_4350,
+        &[("thirteen_char", 0x30, Some(b"x"))],
+    );
+    assert!(message(save("RMCP01", &long)).contains("NAND names are 1 to 12"));
+    let orphan = data_bin(0x0001_0000_524D_4350, &[("missing/x", 0x30, Some(b"x"))]);
+    assert!(message(save("RMCP01", &orphan)).contains("the save has no folder missing"));
+    assert!(
+        message(read(
+            "menu: 4.3E\nsaves: {RMCP: {data_bin: {inline: eA==}}}"
+        ))
+        .contains("not a Wii disc ID")
+    );
+    Ok(())
+}
+
+#[test]
+fn wii_saves_take_the_banner_folder_of_an_archive() -> Result<()> {
+    let save = |files: &[(&str, &[u8])]| {
+        nand_save(&format!(
+            "{{RMCP01: {{files: {{archive: {{{}}}}}}}}}",
+            inline_file(&zip_of(files, &[]))
+        ))
+    };
+    let entries = save(&[
+        ("RMCP01/banner.bin", b"b"),
+        ("RMCP01/rksys.dat", b"r"),
+        ("RMCP01/sub/deeper/x", b"x"),
+    ])?;
+    assert_eq!(
+        (entries.iter())
+            .map(|(path, access, data)| (path.as_str(), *access, data.is_some()))
+            .collect::<Vec<_>>(),
+        [
+            ("banner.bin", [crate::save::Access::ReadWrite; 3], true),
+            ("rksys.dat", [crate::save::Access::ReadWrite; 3], true),
+            ("sub", [crate::save::Access::ReadWrite; 3], false),
+            ("sub/deeper", [crate::save::Access::ReadWrite; 3], false),
+            ("sub/deeper/x", [crate::save::Access::ReadWrite; 3], true),
+        ]
+    );
+    assert_eq!(save(&[("banner.bin", b"b")])?.len(), 1);
+    let archive = inline_file(&zip_of(&[("banner.bin", b"b")], &[]));
+    let title = |extra: &str| {
+        titled_save(&format!(
+            "{{RMCP01: {{files: {{archive: {{{archive}}}{extra}}}}}}}"
+        ))
+    };
+    assert_eq!(title("")?.0, 0x0001_0000_524D_4350);
+    assert_eq!(
+        title(", title_type: game_channel")?.0,
+        0x0001_0004_524D_4350
+    );
+    assert!(message(title(", title_type: channel")).contains("unknown variant"));
+    assert!(message(title(", extra: 1")).contains("unknown field"));
+    for (files, error) in [
+        (&[("rksys.dat", &b"r"[..])][..], "holds no banner.bin"),
+        (
+            &[("a/banner.bin", b"b"), ("b/banner.bin", b"b")],
+            "several saves (banner.bin in /a/, /b/)",
+        ),
+        (
+            &[("a/banner.bin", b"b"), ("other", b"o")],
+            "other is outside the save's folder (/a/)",
+        ),
+        (
+            &[("banner.bin", b"b"), ("thirteen_char", b"x")],
+            "NAND names are 1 to 12",
+        ),
+    ] {
+        let got = message(save(files));
+        assert!(got.contains(error), "{error}: {got}");
+    }
+    Ok(())
+}
+
+/// A `.gci` save of `blocks` blocks: a directory entry naming it, then data.
+fn gci(code: &str, name: &str, blocks: u16) -> Vec<u8> {
+    let mut entry = vec![0u8; 0x40];
+    entry[0..4].copy_from_slice(code.as_bytes());
+    entry[4..6].copy_from_slice(b"01");
+    entry[6] = 0xFF;
+    entry[8..8 + name.len()].copy_from_slice(name.as_bytes());
+    // Where the save sat on the card it was copied from.
+    entry[0x36..0x38].copy_from_slice(&0x1234_u16.to_be_bytes());
+    entry[0x38..0x3A].copy_from_slice(&blocks.to_be_bytes());
+    let data =
+        (0..usize::from(blocks) * 0x2000).map(|index| (index % 251) as u8 ^ name.as_bytes()[0]);
+    entry.into_iter().chain(data).collect()
+}
+
+/// A GameCube card's checksum pair over `bytes`, computed independently of
+/// the card code.
+fn card_checksums(bytes: &[u8]) -> [u8; 4] {
+    let (mut sum, mut inverted) = (0u16, 0u16);
+    for &word in bytes.as_chunks::<2>().0 {
+        let word = u16::from_be_bytes(word);
+        sum = sum.wrapping_add(word);
+        inverted = inverted.wrapping_add(!word);
+    }
+    let fix = |value: u16| if value == 0xFFFF { 0 } else { value };
+    let [a, b] = fix(sum).to_be_bytes();
+    let [c, d] = fix(inverted).to_be_bytes();
+    [a, b, c, d]
+}
+
+/// Checks the card's header, directory and block-map checksums.
+fn assert_card_sealed(card: &[u8]) {
+    assert_eq!(card_checksums(&card[..0x1FC]), card[0x1FC..0x200]);
+    for directory in [0x2000, 0x4000] {
+        assert_eq!(
+            card_checksums(&card[directory..directory + 0x1FFC]),
+            card[directory + 0x1FFC..directory + 0x2000]
+        );
+    }
+    for map in [0x6000, 0x8000] {
+        assert_eq!(
+            card_checksums(&card[map + 4..map + 0x2000]),
+            card[map..map + 4]
+        );
+    }
+}
+
+#[test]
+fn gamecube_cards_are_nintendont_cards() -> Result<()> {
+    use crate::save::{
+        gamecube::{MemoryCard, card_of},
+        id::GcGameId,
+    };
+    let game = GcGameId::try_from("GALE".to_owned())?;
+    let blank = MemoryCard::nintendont(&game);
+    let card = blank.bytes();
+    assert_eq!(card.len(), 0x80000);
+    // Nintendont writes one 64 KiB window over the whole card.
+    assert!(
+        card.chunks(0x10000)
+            .all(|window| window == &card[..0x10000])
+    );
+    assert_eq!(card[..0x14], [0; 0x14]);
+    assert_eq!(
+        card[0x14..0x26],
+        [
+            0x17, 0xCA, 0x2A, 0x85, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0
+        ]
+    );
+    assert!(card[0x26..0x1FC].iter().all(|&byte| byte == 0xFF));
+    assert!(card[0x2000..0x3FFA].iter().all(|&byte| byte == 0xFF));
+    assert_eq!(card[0x3FFA..0x3FFC], [0, 0]);
+    assert_eq!(card[0x5FFA..0x5FFC], [0, 1]);
+    assert_eq!(card[0x6004..0x600A], [0, 0, 0, 59, 0, 4]);
+    assert_eq!(card[0x8004..0x800A], [0, 1, 0, 59, 0, 4]);
+    assert_card_sealed(card);
+    let japanese = MemoryCard::nintendont(&GcGameId::try_from("GALJ".to_owned())?);
+    assert_eq!(japanese.bytes()[0x1C..0x26], [0, 0, 0, 2, 0, 0, 0, 4, 0, 1]);
+    assert_card_sealed(japanese.bytes());
+
+    let first = gci("GALE", "SuperSmashBros0110290334", 11);
+    let second = gci("GALE", "other", 3);
+    let card = card_of(&game, &[&first, &second])?;
+    assert_card_sealed(card.bytes());
+    let bytes = card.bytes();
+    assert_eq!(bytes[0x6006..0x600A], [0, 45, 0, 18]);
+    assert_eq!(bytes[0x8006..0x800A], [0, 45, 0, 18]);
+    let read_back = card.gci_files();
+    let relocated = |gci: &[u8], first_block: u16| {
+        let mut moved = gci.to_vec();
+        moved[0x36..0x38].copy_from_slice(&first_block.to_be_bytes());
+        moved
+    };
+    assert_eq!(read_back, [relocated(&first, 5), relocated(&second, 16)]);
+
+    let refused = |files: &[&[u8]]| message(card_of(&game, files));
+    assert!(
+        refused(&[&first, &first]).contains("GALE/SuperSmashBros0110290334 is on the card twice")
+    );
+    assert!(refused(&[&gci("GALE", "huge", 60)]).contains("needs 60 blocks, and the card has 59"));
+    assert!(refused(&[&first[..first.len() - 1]]).contains("not the 11 blocks it lists"));
+    assert!(
+        message(read_recipe(
+            "nand: {menu: 4.3E}\nusb: {rvloader: {saves: {gc: {GAL: []}}}}"
+        ))
+        .contains("not a GameCube game ID")
+    );
+    Ok(())
+}
+
+#[test]
+fn rvloader_saves_land_where_rvloader_and_nintendont_read_them() -> Result<()> {
+    let wii = zip_of(&[("banner.bin", b"b"), ("sub/rksys.dat", b"r")], &[]);
+    let melee = gci("GALE", "SuperSmashBros0110290334", 2);
+    let files = usb(&format!(
+        "{{rvloader: {{saves: {{wii: {{RMCP01: {{files: {{archive: {{{}}}, title_type: game_channel}}}}, RSBE01: {{files: {{archive: {{{}}}}}}}}}, gc: {{GALE: [{{{}}}]}}}}}}}}",
+        inline_file(&wii),
+        inline_file(&wii),
+        inline_file(&melee)
+    ))?;
+    assert_eq!(
+        paths(&files),
+        [
+            "/rvloader/Hiidra/emunand/title/00010000/52534245/data/banner.bin",
+            "/rvloader/Hiidra/emunand/title/00010000/52534245/data/sub/rksys.dat",
+            "/rvloader/Hiidra/emunand/title/00010004/524d4350/data/banner.bin",
+            "/rvloader/Hiidra/emunand/title/00010004/524d4350/data/sub/rksys.dat",
+            "/saves/GALE.raw",
+        ]
+    );
+    assert_eq!(contents(&files, "/saves/GALE.raw").len(), 0x80000);
+    assert!(message(usb("{rvloader: {saves: {}}}")).contains("neither wii nor gc saves"));
+    Ok(())
+}
+
+/// The folders a USB device holds even when empty.
+fn usb_folders(device: &str) -> Result<Vec<String>> {
+    let recipe = read_recipe(&format!("nand: {{menu: 4.3E}}\nusb: {device}"))?;
+    Ok((recipe.usb.iter())
+        .flat_map(|usb| usb.folders())
+        .map(ToString::to_string)
+        .collect())
+}
+
+/// RVLoader's ES makes a title's folders only when its data folder is
+/// missing, and needs content/ to store the disc's TMD: a save brings them.
+#[test]
+fn rvloader_wii_saves_bring_the_title_folders() -> Result<()> {
+    let save = data_bin(0x0001_0004_524D_4350, &[("empty", 0x3C, None)]);
+    let save = format!(
+        "{{rvloader: {{saves: {{wii: {{RMCP01: {{data_bin: {{{}}}}}}}}}}}}}",
+        inline_file(&save)
+    );
+    assert_eq!(
+        usb_folders(&save)?,
+        [
+            "/rvloader/Hiidra/emunand/ticket/00010004",
+            "/rvloader/Hiidra/emunand/title/00010004/524d4350/content",
+            "/rvloader/Hiidra/emunand/title/00010004/524d4350/data",
+            "/rvloader/Hiidra/emunand/title/00010004/524d4350/data/empty",
+        ]
+    );
+    let clash = format!(
+        "{{bundles: [{{{}, to: /rvloader/Hiidra/emunand/ticket}}], {}",
+        inline_file(b"x"),
+        &save[1..]
+    );
+    assert!(
+        message(usb(&clash)).contains(
+            "/rvloader/Hiidra/emunand/ticket/00010004 must be a folder, but /rvloader/Hiidra/emunand/ticket is a file"
+        )
+    );
+    Ok(())
 }

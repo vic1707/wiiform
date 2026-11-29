@@ -6,6 +6,7 @@
 
 #include <BuildOptions.hpp>
 #include <EntriesWrite.hpp>
+#include <TitleDataWrite.hpp>
 #include <SysConfWrite.hpp>
 #include <WifiConfigWrite.hpp>
 #include <WifiConfig.hpp>
@@ -216,6 +217,12 @@ void apply_wifi_config(std::span<std::uint8_t> nand, std::span<const std::uint8_
 void create_entries(std::span<std::uint8_t> nand, std::span<const NewEntry> entries) {
   const detail::ApiCall call;
   nand_entries::create(nand, entries);
+}
+
+void install_title_data(std::span<std::uint8_t> nand, std::uint64_t title_id, std::uint16_t group_id,
+                        std::span<const NewEntry> entries) {
+  const detail::ApiCall call;
+  title_data::install(nand, title_id, group_id, entries);
 }
 
 void install_priiloader(std::span<std::uint8_t> nand, std::span<const std::uint8_t> app) {

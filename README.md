@@ -63,12 +63,13 @@ for the SD card. The NAND keys described below (`menu`, `setup`, `titles`,
 [editor schema](docs/wiiform.recipe.schema.json). Run `mise run schema` to
 regenerate the schema from the Rust recipe model; the tests fail when it is stale. A WAD entry names exactly
 one source: `path` for a local file (relative to the recipe), `url` for an
-HTTPS download, `inline` for the file as base64 text, or
-`github: {repo, tag, asset}` for a release asset.
+HTTPS download, `inline` for the file as base64 text, `inline_xz` for the
+file xz-compressed then base64 (`xz -c FILE | base64`; its `sha256` is the
+decompressed file's), or `github: {repo, tag, asset}` for a release asset.
 `sha256`, the SHA-256 of the exact file, is checked whenever it is given.
 It is required for a `url`, and for a `github` asset whose release states no
 digest (GitHub records one for assets uploaded since June 2025; a given
-`sha256` must agree with it). A `path` or `inline` file needs none: the recipe
+`sha256` must agree with it). A `path`, `inline` or `inline_xz` file needs none: the recipe
 already names or holds those bytes. The schema flags a `url` without `sha256`;
 a `github` asset's digest is only known once its release is looked up.
 Reading a recipe loads, downloads and checks every file it names, before the
@@ -343,7 +344,8 @@ usb:
 `config` writes RVLoader's own `/rvloader/config.cfg`: `theme` names a folder
 under `/rvloader/themes` (the theme's files must be on the drive, from a bundle,
 or the recipe refuses it), and `wii_load_screen` is `verbose` (the default) or
-`spinning_disc`. Either `config` or `games` is needed.
+`spinning_disc`. `saves` puts game saves on the drive, as described under
+[Game saves](#game-saves). One of `config`, `games` and `saves` is needed.
 
 Only `sd` takes `bootmii`, and only `usb` takes `rvloader`.
 
@@ -407,6 +409,60 @@ mirror the file and use `path`, `inline` or another URL.
 Format cards and drives MBR with one FAT32 partition: libfat, which Wii
 homebrew uses to read them, does not read GPT partition tables or exFAT.
 RVLoader cannot run from the card; it needs its release on a USB drive.
+
+### Game saves
+
+Saves go where the game reads them, each under a key of its own:
+
+```yaml
+nand:
+  saves: # Wii saves in the NAND, keyed by the six-character disc ID.
+    RMCP01: { data_bin: { path: saves/RMCP01/data.bin } }
+    RSBE01: { files: { archive: { path: saves/brawl.zip } } }
+usb:
+  rvloader:
+    saves:
+      wii: # Wii saves in RVLoader's emulated NAND on the drive.
+        RMCP01: { data_bin: { path: saves/RMCP01/data.bin } }
+      gc: # GameCube saves, keyed by the four-character game ID.
+        GALE: [{ path: saves/GALE-SuperSmashBros.gci }]
+```
+
+- **Which Wii key:** RVLoader reads a Wii game's save from the NAND when the
+  game's `usb_saves` is off, and from its emulated NAND on the drive
+  (`/rvloader/Hiidra/emunand/title/<type>/<game>/data/`) when it is on.
+  Neither key implies the other: list the save under the one the game uses, or
+  under both.
+- **Wii formats:**
+  - `data_bin` is the file the Wii Menu's Data Management copies to an SD card
+    (`private/wii/title/<ID>/data.bin`), the format save sites share. Its title
+    must be the disc ID's, and its files keep the access it records.
+  - `files` takes an `archive` (zip or RAR) of the save's files: the folder
+    holding `banner.bin` becomes the data folder, and nothing may lie outside
+    it. Files get read and write access for everyone.
+  - **Title type:** a disc game's title is `00010000-<game>`, or
+    `00010004-<game>` for a game with a NAND channel of its own, such as Mario
+    Kart Wii. A `data.bin` records which; for `files`, set
+    `title_type: game_channel` on those games (the default is `disc`).
+  - Names follow the NAND's rule: 1 to 12 printable ASCII characters.
+- **In the NAND,** the save is written as IOS writes a disc game's: the title's
+  folders, a `uid.sys` entry, and every file owned by the title, in the group
+  of the disc's maker (the ID's last two characters). A title whose folder
+  already exists is refused.
+- **On the drive,** the title gets the folders RVLoader makes for a title it
+  creates: `content/` (empty, for the disc's TMD), `data/` and
+  `/rvloader/Hiidra/emunand/ticket/<type>/`. RVLoader makes them only when
+  `data/` is missing, and without `content/` the game cannot reach its save.
+  - When the game has already run from the NAND, RVLoader copies its NAND
+    title over the drive's on the first launch with `usb_saves` on, as long as
+    the drive's title has no TMD yet. That replaces the drive save with the
+    NAND's: list the save under both keys, or start the game from the drive
+    first.
+- **GameCube:** each game gets the memory card Nintendont reads with RVLoader,
+  `/saves/<ID>.raw`, holding the `.gci` files listed for it (Dolphin and most
+  save sites export `.gci`). The card is the 59-block card Nintendont makes at
+  RVLoader's settings, Shift-JIS for Japanese and Korean games; saves that do
+  not fit stop the build.
 
 ### Wi-Fi and Wiimotes
 

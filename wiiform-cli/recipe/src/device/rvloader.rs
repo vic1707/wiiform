@@ -16,7 +16,10 @@ use anyhow::{Context, Result, ensure};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use self::saves::RvloaderSaves;
 use super::CardPath;
+
+mod saves;
 
 /// A game's ID, as RVLoader names the game's config file: the code in the game's
 /// title, four to six upper-case letters or digits.
@@ -419,13 +422,17 @@ pub(super) struct RvloaderSettings {
     #[serde(default)]
     #[schemars(extend("minProperties" = 1))]
     games: Option<BTreeMap<RvloaderGameId, RvloaderGame>>,
+    /// Saves for RVLoader's games: Wii saves in its emulated NAND, GameCube
+    /// saves as Nintendont memory cards.
+    #[serde(default)]
+    saves: Option<RvloaderSaves>,
 }
 
-/// The config, the games, or both: the settings need one of them.
+/// The config, the games or the saves: the settings need one of them.
 fn settings_rules(schema: &mut schemars::Schema) {
     schema.insert(
         "anyOf".into(),
-        serde_json::json!([{"required": ["config"], "properties": {"config": {"type": "object"}}}, {"required": ["games"], "properties": {"games": {"type": "object"}}}]),
+        serde_json::json!([{"required": ["config"], "properties": {"config": {"type": "object"}}}, {"required": ["games"], "properties": {"games": {"type": "object"}}}, {"required": ["saves"], "properties": {"saves": {"type": "object"}}}]),
     );
 }
 
@@ -433,8 +440,8 @@ impl RvloaderSettings {
     /// The files the settings write: the config, then one file per game.
     pub(super) fn files(&self) -> Result<Vec<(CardPath, Vec<u8>)>> {
         ensure!(
-            self.config.is_some() || self.games.is_some(),
-            "rvloader sets neither config nor games"
+            self.config.is_some() || self.games.is_some() || self.saves.is_some(),
+            "rvloader sets none of config, games and saves"
         );
         let mut files = Vec::new();
         if let Some(config) = &self.config {
@@ -458,11 +465,21 @@ impl RvloaderSettings {
                 files.push((path, file_text(&lines)));
             }
         }
+        if let Some(saves) = &self.saves {
+            files.extend(saves.files()?);
+        }
         Ok(files)
     }
 
+    /// The folders RVLoader's saves need on the drive, even empty.
+    pub(super) fn made_folders(&self) -> Result<Vec<CardPath>> {
+        self.saves
+            .as_ref()
+            .map_or(Ok(Vec::new()), RvloaderSaves::folders)
+    }
+
     /// The folder the config's theme needs on the drive, if it names one.
-    pub(super) fn folders(&self) -> Result<Vec<CardPath>> {
+    pub(super) fn named_folders(&self) -> Result<Vec<CardPath>> {
         let theme = self
             .config
             .as_ref()

@@ -105,14 +105,7 @@ impl NusCache {
 }
 
 /// A complete NAND image with its 1024-byte key footer.
-/// Who may read and write a NAND entry.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Access {
-    None,
-    Read,
-    Write,
-    ReadWrite,
-}
+pub use crate::recipe::save::Access;
 
 /// One file or directory to create, with its exact owner and access.
 #[derive(Clone, Copy, Debug)]
@@ -393,22 +386,25 @@ impl Nand {
     /// Creates the entries in order, a parent before its children. Fails if any
     /// path already exists.
     pub fn create_entries(&mut self, entries: &[NewEntry<'_>]) -> Result<()> {
-        let entries: Vec<_> = (entries.iter())
-            .map(|entry| {
-                let [owner, group, other] = entry.access.map(ffi::Access::from);
-                ffi::NewEntry {
-                    path: entry.path,
-                    uid: entry.uid,
-                    gid: entry.gid,
-                    directory: entry.data.is_none(),
-                    owner,
-                    group,
-                    other,
-                    data: entry.data.unwrap_or_default(),
-                }
-            })
-            .collect();
-        Ok(ffi::create_entries(&mut self.0[..], &entries)?)
+        Ok(ffi::create_entries(&mut self.0[..], &ffi_entries(entries))?)
+    }
+
+    /// Creates a title that has no folder yet as IOS does for a disc game, with
+    /// a uid.sys entry, and fills its data folder. Entry paths are relative to
+    /// the data folder, parents first; each entry's uid and gid are ignored, as
+    /// everything in it belongs to the title.
+    pub fn install_title_data(
+        &mut self,
+        title_id: TitleId,
+        group_id: u16,
+        entries: &[NewEntry<'_>],
+    ) -> Result<()> {
+        Ok(ffi::install_title_data(
+            &mut self.0[..],
+            title_id.as_u64(),
+            group_id,
+            &ffi_entries(entries),
+        )?)
     }
 
     pub fn install_priiloader(&mut self, app: &[u8]) -> Result<()> {
@@ -473,4 +469,22 @@ fn cios_options(target: &cios::Target) -> ffi::CiosOptions {
         revision: target.revision,
         replace_stock_stub: target.replace_stock_stub,
     }
+}
+
+fn ffi_entries<'a>(entries: &[NewEntry<'a>]) -> Vec<ffi::NewEntry<'a>> {
+    (entries.iter())
+        .map(|entry| {
+            let [owner, group, other] = entry.access.map(ffi::Access::from);
+            ffi::NewEntry {
+                path: entry.path,
+                uid: entry.uid,
+                gid: entry.gid,
+                directory: entry.data.is_none(),
+                owner,
+                group,
+                other,
+                data: entry.data.unwrap_or_default(),
+            }
+        })
+        .collect()
 }

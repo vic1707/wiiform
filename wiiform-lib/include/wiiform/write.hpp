@@ -70,6 +70,13 @@ namespace wiiform {
   // exist or come earlier in the list. Fails if any path already exists.
   void create_entries(std::span<std::uint8_t> nand, std::span<const NewEntry> entries);
 
+  // Creates a title that has no folder yet as IOS does for a disc game, and fills its data
+  // folder: /title/<high>/<low> and content/ belong to the kernel, data/ and the entries to
+  // the title's uid.sys uid (added when missing) and `group_id`. Entry paths are relative to
+  // data/, parents first; their uid and gid are ignored. Fails if the title's folder exists.
+  void install_title_data(std::span<std::uint8_t> nand, std::uint64_t title_id, std::uint16_t group_id,
+                          std::span<const NewEntry> entries);
+
   // Installs the pinned Priiloader release over a stock System Menu. An image that
   // already has this release is left unchanged.
   void install_priiloader(std::span<std::uint8_t> nand, std::span<const std::uint8_t> app);

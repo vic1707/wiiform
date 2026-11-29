@@ -154,13 +154,24 @@ void apply_wifi_config(Nand nand, Bytes config) {
   wiiform::apply_wifi_config(span(nand), span(config));
 }
 
-void create_entries(Nand nand, rust::Slice<const NewEntry> entries) {
+namespace {
+auto native_entries(rust::Slice<const NewEntry> entries) -> std::vector<wiiform::NewEntry> {
   std::vector<wiiform::NewEntry> native;
   native.reserve(entries.size());
   for (const auto& entry : entries)
     native.push_back({std::string_view(entry.path.data(), entry.path.size()), entry.uid, entry.gid,
                       entry.directory, entry.owner, entry.group, entry.other, span(entry.data)});
-  wiiform::create_entries(span(nand), native);
+  return native;
+}
+}
+
+void create_entries(Nand nand, rust::Slice<const NewEntry> entries) {
+  wiiform::create_entries(span(nand), native_entries(entries));
+}
+
+void install_title_data(Nand nand, std::uint64_t title_id, std::uint16_t group_id,
+                        rust::Slice<const NewEntry> entries) {
+  wiiform::install_title_data(span(nand), title_id, group_id, native_entries(entries));
 }
 
 void install_priiloader(Nand nand, Bytes app) {

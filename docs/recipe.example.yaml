@@ -120,9 +120,16 @@ nand:
     # usb_gecko: usb_gecko_report # Or usb_gecko_report_geckoos.
     # force_disc_ios: force_disc_ios249 # One of force_disc_ios248 to force_disc_ios251; that IOS must hold a cIOS.
 
+  # saves: # Wii disc saves in the NAND, keyed by disc ID; RVLoader reads them when usb_saves is off.
+  #   RMCP01: {data_bin: {path: saves/RMCP01/data.bin}} # The Wii Menu's SD export.
+  #   RSBE01: {files: {archive: {path: saves/brawl.zip}}} # The folder holding banner.bin is the data folder.
+  #   RMCE01: {files: {archive: {path: saves/mkw.zip}, title_type: game_channel}} # 00010004 titles, such as Mario Kart Wii.
+
 # Files for the SD card, published in sd/ next to nand.bin and keys.bin. Every
-# file takes one source (path, url, inline, or github: {repo, tag, asset}), with
-# sha256 as for WADs: optional for path and inline, required for a url.
+# file takes one source (path, url, inline, inline_xz, or github: {repo, tag,
+# asset}), with sha256 as for WADs: optional for path, inline and inline_xz,
+# required for a url. inline_xz is the file xz-compressed then base64-encoded;
+# its sha256 is the decompressed file's.
 sd:
   apps: # Each key is the card folder apps/<key>/.
     Example: # From an archive, its folder holding boot.dol or boot.elf becomes apps/Example/.
@@ -151,6 +158,9 @@ sd:
 #     config: {theme: main, wii_load_screen: verbose} # The theme's files come from the bundle below.
 #     games:
 #       RHAP01: {bluetooth: true, usb_saves: false, wifi: auto}
+#     saves:
+#       wii: {RMCP01: {data_bin: {path: saves/RMCP01/data.bin}}} # RVLoader's emulated NAND, read when usb_saves is on.
+#       gc: {GALE: [{path: saves/GALE-SuperSmashBros.gci}]} # Builds Nintendont's card /saves/GALE.raw.
 #   bundles:
 #     - github: {repo: Aurelio92/RVLoader, tag: v2.1, asset: RVLoader_v2.1.zip}
 #       sha256: "31802b749b1658e45a402264d378f7a5b738abf8a4183cf1eb527551d811b404"

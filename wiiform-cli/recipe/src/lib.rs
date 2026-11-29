@@ -17,6 +17,7 @@ mod files;
 mod github;
 pub mod nand;
 mod region;
+pub mod save;
 mod schema;
 mod source;
 #[cfg(test)]

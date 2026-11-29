@@ -28,6 +28,10 @@ roxmltree = "0.21.2"
 globset = { version = "0.4.21", default-features = false }
 derive_more = { version = "2.1", default-features = false, features = ["display", "deref", "as_ref", "into", "debug"] }
 rars = { version = "=0.13.1", default-features = false }
+lzma-rust2 = { version = "=0.25.0", features = ["std"] }
+aes = "0.9"
+cbc = "0.2.1"
+md-5 = "0.11.0"
 
 [lints]
 workspace = true
