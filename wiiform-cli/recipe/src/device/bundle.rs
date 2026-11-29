@@ -14,8 +14,8 @@ use crate::{blob::Blob, source::Source, wad::Sha256};
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum Placement {
-    /// Unpack the whole archive into this directory.
-    Unzip(CardPath),
+    /// Unpack the whole archive (zip or RAR) into this directory.
+    Unpack(CardPath),
     /// Unpack the chosen archive files: see `Extract`.
     Extract(Extract),
     /// Copy the file to this path.
@@ -55,7 +55,7 @@ impl Bundle {
                 ensure!(!target.is_root(), "`to` needs a file path, not the root");
                 Ok(vec![(target, Blob::file(staged)?)])
             }
-            Placement::Unzip(directory) => (archive::members(&staged)?.into_iter())
+            Placement::Unpack(directory) => (archive::members(&staged)?.into_iter())
                 .map(|(name, blob)| Ok((directory.join(&name)?, blob)))
                 .collect(),
             Placement::Extract(extract) => {

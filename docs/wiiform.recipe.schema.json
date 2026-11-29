@@ -329,15 +329,15 @@
         {
           "oneOf": [
             {
-              "description": "Unpack the whole archive into this directory.",
+              "description": "Unpack the whole archive (zip or RAR) into this directory.",
               "type": "object",
               "properties": {
-                "unzip": {
+                "unpack": {
                   "$ref": "#/$defs/CardPath"
                 }
               },
               "required": [
-                "unzip"
+                "unpack"
               ]
             },
             {

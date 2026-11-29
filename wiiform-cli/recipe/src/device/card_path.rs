@@ -18,7 +18,7 @@ impl CardPath {
         self.0.is_empty()
     }
 
-    /// `relative` (a path inside a zip) below this directory.
+    /// `relative` (a path inside an archive) below this directory.
     pub(crate) fn join(&self, relative: &str) -> Result<Self> {
         let mut joined = self.clone();
         joined.0.extend(Self::parse(relative, false)?.0);

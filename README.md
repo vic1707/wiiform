@@ -198,7 +198,7 @@ sd:
   bundles:
     - url: https://example.com/bootmii-sd-files.zip # /bootmii/armboot.bin and ppcboot.elf
       sha256: "…"
-      unzip: /
+      unpack: /
 ```
 
 `bootmii: {}` installs BootMii as IOS from the seed:
@@ -306,7 +306,7 @@ sd:
         boot.dol: { url: "https://raw.githubusercontent.com/FIX94/Nintendont/COMMIT/loader/loader.dol", sha256: "…" }
   bundles:
     - github: { repo: Fledge68/WiiFlow_Lite, tag: v5.6.2, asset: wiiflow_v5.6.2.zip }
-      unzip: /
+      unpack: /
 usb:
   bundles:
     - github: { repo: Aurelio92/RVLoader, tag: v2.1, asset: RVLoader_v2.1.zip }
@@ -362,7 +362,7 @@ so a bundle writing the same path gets the usual warning.
   - **From loose files:** `files` maps each file name to its own source and
     SHA-256.
   - **Either way,** the app must end up with a `boot.dol` or `boot.elf`.
-- **`bundles`:** anything else, placed from the root: `unzip: DIR` unpacks the
+- **`bundles`:** anything else, placed from the root: `unpack: DIR` unpacks the
   whole archive there, `extract` unpacks the files its globs choose, and
   `to: PATH` copies a single file.
 - **`extract`:** each key is a glob over the archive's paths (`*`, `**`, `?`,
@@ -375,8 +375,11 @@ so a bundle writing the same path gets the usual warning.
   files only, never a folder. Files no glob matches are left out, as
   RVLoader's bundled BBLoader and old Nintendont are above. A glob matching no
   file, or a file matching two globs, stops the build.
-- **Archives:** archives are zips. macOS `__MACOSX/` and `._*` entries are
-  skipped; other entries must be plain files with relative paths.
+- **Archives:** zips and RAR archives (RAR 1.3 to RAR 7), told apart by their
+  contents rather than their name. A RAR archive is unpacked into the download
+  directory before its files are placed; encrypted and multi-volume RAR
+  archives are refused. macOS `__MACOSX/` and `._*` entries are skipped; other
+  entries must be plain files with relative paths.
 - **Conflicts:** paths are compared ignoring case, as FAT does. When two entries
   write one path, `--collisions` decides: `overwrite` (the default) keeps the
   later entry, `keep-first` keeps the earlier one, and `error` stops the build

@@ -12,10 +12,12 @@ the applicable upstream license notices and corresponding license texts.
 | RVLoader | Bootloader stored as Priiloader's boot file and Wi-Fi driver module for the derived IOS, when a recipe asks for `rvloader`; reference for how the installer derives its IOS | [Aurelio92/RVLoader](https://github.com/Aurelio92/RVLoader) or a fork: the release archive the recipe names, checked against its SHA-256; the bootloader is taken from the installer (`apps/RVLoader/installer.dol`) and the Wi-Fi driver from `rvloader/Hiidra/modules/wd.bin`. `wiiform-lib/src/nand/RvloaderIos.cpp` reproduces the installer's module layout and byte patches | GPL-3.0; the release is downloaded at build time and the two files go into the user's NAND image; nothing is redistributed in Wiiform's source or binaries |
 | WiiConnect24 first-boot files | The `/shared2/wc24` files the Wii Menu creates on a console's first start, written into every image | Taken from a console's NAND after its first start by `tools/wc24-first-boot.py`, with the console-specific values (Wii number, server password, download tasks) cleared; `nwc24fl.bin`, `nwc24fls.bin` and the two `.ctl` files equal [Dolphin](https://github.com/dolphin-emu/dolphin)'s `Data/Sys/Wii/shared2/wc24` copies. Embedded as `wiiform-cli/assets/wc24/first-boot.zip` | Factory-state Wii system data created by Nintendo's system software |
 | Qt | Native runtime: the Core and Network libraries used by WiiQt | Host Qt SDK during build; exact detected SDK recorded by xmake package configuration | Follow the license notices shipped with the Qt distribution and include applicable notices with binary releases |
-| Rust crates | CLI (clap, clap-stdin), parsing, schema, hashing, XZ compression, zip reading (zip with zlib-rs) and glob matching (globset) for SD and USB files, XML reading (roxmltree) for d2x maps, CXX bridge and reqwest HTTPS with Rustls/AWS-LC | Exact resolved graph in `Cargo.lock` | Preserve each crate's license metadata/notices; generate a complete notice list before publishing binaries |
+| Rust crates | CLI (clap, clap-stdin), parsing, schema, hashing, XZ compression, zip reading (zip with zlib-rs), RAR reading (rars) and glob matching (globset) for SD and USB files, XML reading (roxmltree) for d2x maps, CXX bridge and reqwest HTTPS with Rustls/AWS-LC | Exact resolved graph in `Cargo.lock` | Preserve each crate's license metadata/notices; generate a complete notice list before publishing binaries |
 
-The `aws-lc-sys` crate declares Apache-2.0 among its required licenses. Its
-use in the GPL-2.0-only binary needs review before public distribution.
+The `aws-lc-sys` crate declares Apache-2.0 among its required licenses, and
+the `rars` crate is Apache-2.0 only. Their use in the GPL-2.0-only binary needs
+review before public distribution. RARLAB's own UnRAR code is not used: its
+license is incompatible with the GPL.
 [Apache Software Foundation compatibility notes](https://www.apache.org/licenses/GPL-compatibility)
 
 ## Build tools and packaging tools

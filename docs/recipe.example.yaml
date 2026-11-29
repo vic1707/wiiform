@@ -140,7 +140,7 @@ sd:
   # bootmii: {video: ntsc, autoboot: hbc, boot_delay: 5} # Writes /bootmii/bootmii.ini; each key optional.
   # bundles: # Anything else, placed from the card's root.
   #   - github: {repo: Fledge68/WiiFlow_Lite, tag: v5.6.2, asset: wiiflow_v5.6.2.zip}
-  #     unzip: / # The whole archive.
+  #     unpack: / # The whole archive, zip or RAR.
   #   - path: covers.zip
   #     sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   #     extract: {"**/*.png": /rvloader/covers/} # Glob -> directory; unmatched files stay out.

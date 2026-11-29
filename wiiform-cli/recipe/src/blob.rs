@@ -15,7 +15,8 @@ use crate::wad::Sha256;
 /// larger than the memory of the machine building the card.
 #[derive(Clone, Debug)]
 pub enum Blob {
-    /// A whole file: a verified download, a local file, or an inline copy.
+    /// A whole file: a verified download, a local file, an inline copy, or a
+    /// file unpacked from a RAR archive into the store.
     File { path: PathBuf, size: u64 },
     /// One member of a zip archive on disk, already verified as a whole.
     Member {

@@ -280,38 +280,82 @@ fn store_directory() -> Result<PathBuf> {
     Ok(store)
 }
 
+/// A file's name in the store: its SHA-256 in hex.
+fn stored_name(sha256: Sha256) -> String {
+    sha256.0.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// Writes a file under its SHA-256 in the store, unless it is already there.
-/// The bytes go to a partial file first, so an interrupted download leaves
-/// nothing under the name a later build would trust.
-fn store(expected: Sha256, write: impl FnOnce(&mut Hashed<File>) -> Result<()>) -> Result<PathBuf> {
-    let name: String = expected
-        .0
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let directory = store_directory()?;
-    let target = directory.join(&name);
+fn store(expected: Sha256, write: impl FnOnce(&mut Pending) -> Result<()>) -> Result<PathBuf> {
+    let target = store_directory()?.join(stored_name(expected));
     if target.is_file() {
         return Ok(target);
     }
-    // Each write has its own partial file, so concurrent writes of one digest do not share it.
-    static WRITES: AtomicU64 = AtomicU64::new(0);
-    let writes = WRITES.fetch_add(1, Ordering::Relaxed);
-    let partial = directory.join(format!(".partial-{name}-{}-{writes}", std::process::id()));
-    let mut hashed = Hashed::new(File::create(&partial)?);
-    let result = write(&mut hashed);
-    let (file, actual) = hashed.finish();
-    if let Err(error) = result {
-        let _ = fs::remove_file(&partial);
-        return Err(error);
+    let mut pending = Pending::create()?;
+    write(&mut pending)?;
+    pending.finish(Some(expected))
+}
+
+/// A file being written to the store. The bytes go to a partial file first, so
+/// an interrupted write leaves nothing under the name a later build would
+/// trust; the partial file is removed unless the write is finished.
+pub(crate) struct Pending {
+    /// Taken when the file is finished.
+    hashed: Option<Hashed<File>>,
+    partial: PathBuf,
+    stored: bool,
+}
+
+impl Pending {
+    pub(crate) fn create() -> Result<Self> {
+        // Each write has its own partial file, so concurrent writes of one file do not share it.
+        static WRITES: AtomicU64 = AtomicU64::new(0);
+        let writes = WRITES.fetch_add(1, Ordering::Relaxed);
+        let partial = store_directory()?.join(format!(".partial-{}-{writes}", std::process::id()));
+        let file = File::create(&partial)
+            .with_context(|| format!("cannot create {}", partial.display()))?;
+        Ok(Self {
+            hashed: Some(Hashed::new(file)),
+            partial,
+            stored: false,
+        })
     }
-    if actual != expected {
-        let _ = fs::remove_file(&partial);
-        bail!(MISMATCH);
+
+    /// Stores the file under its SHA-256, which must be `expected` when given,
+    /// and returns its path.
+    pub(crate) fn finish(mut self, expected: Option<Sha256>) -> Result<PathBuf> {
+        let (file, actual) = (self.hashed.take())
+            .context("the file is already stored")?
+            .finish();
+        ensure!(expected.is_none_or(|expected| expected == actual), MISMATCH);
+        file.sync_all()?;
+        let target = store_directory()?.join(stored_name(actual));
+        fs::rename(&self.partial, &target)
+            .with_context(|| format!("cannot store {}", target.display()))?;
+        self.stored = true;
+        Ok(target)
     }
-    file.sync_all()?;
-    fs::rename(&partial, &target).with_context(|| format!("cannot store {}", target.display()))?;
-    Ok(target)
+}
+
+impl Write for Pending {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        match &mut self.hashed {
+            Some(hashed) => hashed.write(buffer),
+            None => Err(std::io::Error::other("the file is already stored")),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.hashed.as_mut().map_or(Ok(()), Hashed::flush)
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if !self.stored {
+            let _ = fs::remove_file(&self.partial);
+        }
+    }
 }
 
 pub(crate) fn base64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {

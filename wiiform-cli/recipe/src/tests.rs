@@ -985,7 +985,7 @@ fn apps_find_their_folder_in_the_archive() -> Result<()> {
             zip_of(&[], &[("apps/a/boot.dol", "/etc/passwd")]),
             "not a regular file",
         ),
-        (b"not a zip".to_vec(), "zip archive"),
+        (b"not a zip".to_vec(), "expected a zip or RAR archive"),
     ] {
         assert!(message(app("app", &zip)).contains(error), "{error}");
     }
@@ -1076,7 +1076,7 @@ fn apps_take_loose_files_or_a_chosen_folder() -> Result<()> {
 }
 
 #[test]
-fn bundles_unzip_extract_or_copy_from_the_root() -> Result<()> {
+fn bundles_unpack_extract_or_copy_from_the_root() -> Result<()> {
     let release = zip_of(
         &[
             ("RVLoader_v2.1/apps/RVLoader/boot.dol", b"rvl"),
@@ -1102,7 +1102,7 @@ fn bundles_unzip_extract_or_copy_from_the_root() -> Result<()> {
             "/rvloader/themes/main/theme.xml"
         ]
     );
-    assert_eq!(bundle("unzip: /extra")?.len(), 4);
+    assert_eq!(bundle("unpack: /extra")?.len(), 4);
     // A versioned top folder can be a wildcard: everything before ** is dropped.
     assert_eq!(
         paths(&bundle(
@@ -1119,9 +1119,9 @@ fn bundles_unzip_extract_or_copy_from_the_root() -> Result<()> {
         ("extract: {'**': /a/, '**/*.bit': /b/}", "matches both"),
         ("extract: {}", "at least one glob"),
         ("extract: {'[': /}", ""),
-        ("unzip: /, to: x", ""),
+        ("unpack: /, to: x", ""),
         ("to: /", "not the root"),
-        ("unzip: /, extra: 1", "unknown field"),
+        ("unpack: /, extra: 1", "unknown field"),
     ] {
         assert!(message(bundle(placement)).contains(error), "{placement}");
     }
@@ -1133,12 +1133,132 @@ fn bundles_unzip_extract_or_copy_from_the_root() -> Result<()> {
     Ok(())
 }
 
+/// Bytes that do not compress, so a RAR member spans whatever it is cut into.
+fn noise(length: usize) -> Vec<u8> {
+    let mut state = 0x2545_f491_u32;
+    (0..length)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state.to_le_bytes()[0]
+        })
+        .collect()
+}
+
+/// A RAR archive builder holding `files`, after a folder entry and macOS
+/// metadata as archivers add them.
+fn rar_of(format: rars::ArchiveVersion, solid: bool, files: &[(&str, &[u8])]) -> rars::Builder {
+    let mut builder = rars::Builder::new(format).solid(solid);
+    builder
+        .add_directory(b"RVLoader_v2.1".to_vec(), None, None)
+        .unwrap();
+    for (name, bytes) in files {
+        builder
+            .add_bytes(name.as_bytes().to_vec(), bytes.to_vec(), None, None)
+            .unwrap();
+    }
+    builder
+        .add_bytes(
+            b"__MACOSX/RVLoader_v2.1/._x".to_vec(),
+            b"m".to_vec(),
+            None,
+            None,
+        )
+        .unwrap();
+    builder
+}
+
+#[test]
+fn bundles_unpack_rar_archives_like_zips() -> Result<()> {
+    let theme = b"<theme/>".repeat(500);
+    let loader = noise(5000);
+    let files: [(&str, &[u8]); 4] = [
+        ("RVLoader_v2.1/apps/RVLoader/boot.dol", &loader),
+        ("RVLoader_v2.1/apps/BBLoader/boot.dol", b"bbl"),
+        ("RVLoader_v2.1/rvloader/themes/main/theme.xml", &theme),
+        ("RVLoader_v2.1/LCDDriver.bit", b"lcd"),
+    ];
+    for format in [
+        rars::ArchiveVersion::Rar29,
+        rars::ArchiveVersion::Rar50,
+        rars::ArchiveVersion::Rar70,
+    ] {
+        for solid in [false, true] {
+            let rar = rar_of(format, solid, &files).to_bytes()?;
+            let case = format!("{format:?}, solid {solid}");
+            let bundle = |placement: &str| {
+                card(&format!(
+                    "{{bundles: [{{{}, {placement}}}]}}",
+                    inline_file(&rar)
+                ))
+            };
+            let unpacked = bundle("unpack: /extra")?;
+            assert_eq!(unpacked.len(), files.len(), "{case}");
+            for (name, bytes) in files {
+                assert_eq!(
+                    contents(&unpacked, &format!("/extra/{name}")),
+                    bytes,
+                    "{case}"
+                );
+            }
+            assert_eq!(
+                paths(&bundle(
+                    "extract: {'*/apps/RVLoader/**': /apps/RVLoader/, '*/*.bit': /}"
+                )?),
+                ["/LCDDriver.bit", "/apps/RVLoader/boot.dol"],
+                "{case}"
+            );
+            // Releases read whole, such as RVLoader's or d2x's, take RAR archives too.
+            assert_eq!(
+                crate::archive::files_where(&rar, |name| name.ends_with(".bit"))?,
+                [("RVLoader_v2.1/LCDDriver.bit".to_owned(), b"lcd".to_vec())],
+                "{case}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn rar_archives_refuse_what_cannot_be_placed() -> Result<()> {
+    let refused = |rar: &[u8]| {
+        message(card(&format!(
+            "{{bundles: [{{{}, unpack: /}}]}}",
+            inline_file(rar)
+        )))
+    };
+    let mut encrypted = rar_of(rars::ArchiveVersion::Rar50, false, &[("a", b"secret")]);
+    encrypted.set_entry_encryption(b"a", Some(b"password".to_vec()), None)?;
+    assert!(refused(&encrypted.to_bytes()?).contains("RAR entry a is encrypted"));
+
+    let mut linked = rar_of(rars::ArchiveVersion::Rar50, false, &[("a", b"x")]);
+    linked.add_unix_symlink(b"link".to_vec(), b"a".to_vec(), false, None, None)?;
+    assert!(refused(&linked.to_bytes()?).contains("archive entry link is not a regular file"));
+
+    let volumes = rar_of(
+        rars::ArchiveVersion::Rar50,
+        false,
+        &[("big", &noise(20_000))],
+    )
+    .volume_size(Some(8192))
+    .build_volumes(None)?;
+    assert!(refused(&volumes[0]).contains("RAR entry big spans several volumes"));
+
+    let mut empty = rars::Builder::new(rars::ArchiveVersion::Rar50);
+    empty.add_directory(b"folder".to_vec(), None, None)?;
+    assert!(refused(&empty.to_bytes()?).contains("the archive holds no files"));
+
+    assert!(refused(b"neither zip nor RAR").contains("expected a zip or RAR archive"));
+    Ok(())
+}
+
 #[test]
 fn a_failing_bundle_is_named_by_its_source() {
     let error = |bundle: &str| message(card(&format!("{{bundles: [{{{bundle}}}]}}")));
     assert!(error("path: ./missing.cfg, to: a").contains("bundle path ./missing.cfg: "));
     assert!(
-        error("url: 'https://example.invalid/x.zip', unzip: /")
+        error("url: 'https://example.invalid/x.zip', unpack: /")
             .contains("bundle url https://example.invalid/x.zip: sha256 is required for a url"),
     );
     // A long inline file shows the start of its base64, as written in the recipe.
