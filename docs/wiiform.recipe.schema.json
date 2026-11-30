@@ -1602,9 +1602,16 @@
       ]
     },
     "Pinned": {
-      "description": "A file from one source, with its SHA-256 where the source needs one.",
+      "description": "A file from one source, with its SHA-256 where the source needs one, or\none file of the archive it names.",
       "type": "object",
       "properties": {
+        "member": {
+          "description": "The file to take from the archive (zip or RAR) the source names, by its\npath in the archive, such as `uneoboot.dol`. `sha256` is then the\narchive's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "sha256": {
           "description": "SHA-256 of the exact file, checked when given. Required for a url, and\nfor a GitHub release asset whose release states none.",
           "anyOf": [

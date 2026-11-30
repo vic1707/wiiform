@@ -478,6 +478,43 @@ fn priiloader_boots_the_file_the_recipe_gives() -> Result<()> {
 }
 
 #[test]
+fn a_pinned_file_can_be_one_member_of_an_archive() -> Result<()> {
+    let dol = crate::nand::rvloader::sample_dol(b"UNEO booter");
+    let zip = zip_of(
+        &[("uneoboot.dol", &dol), ("source/main.cpp", b"int main;")],
+        &[],
+    );
+    let priiloader = |dol: &str| {
+        read(&format!(
+            "menu: 4.3E\npriiloader: {{file: {{dol: {dol}, hardware_access: false}}}}"
+        ))
+    };
+    // sha256 is the archive's: the member is as trusted as the archive.
+    let member = |path: &str| format!("{{{}, member: {path}}}", inline_file(&zip));
+    let recipe = priiloader(&member("uneoboot.dol"))?;
+    let file = recipe.priiloader.and_then(|config| config.file);
+    assert_eq!(file.context("expected a boot file")?.dol, dol);
+
+    for (path, error) in [
+        ("main.cpp", "holds no file main.cpp"),
+        ("/uneoboot.dol", "holds no file /uneoboot.dol"),
+        // zip_of adds the folder apps/: a folder is no file.
+        ("apps/", "holds no file apps/"),
+    ] {
+        assert!(message(priiloader(&member(path))).contains(error), "{path}");
+    }
+    let wrong = format!(
+        "{{inline: {}, sha256: {}, member: uneoboot.dol}}",
+        STANDARD.encode(&zip),
+        sha(&dol)
+    );
+    assert!(message(priiloader(&wrong)).contains("does not match its SHA-256"));
+    let not_archive = format!("{{{}, member: uneoboot.dol}}", inline_file(&dol));
+    assert!(message(priiloader(&not_archive)).contains("expected a zip or RAR archive"));
+    Ok(())
+}
+
+#[test]
 fn rvloader_requires_priiloader_and_owns_its_boot_settings() -> Result<()> {
     let dol = crate::nand::rvloader::sample_dol(b"RVLoader bootloader 00");
     const WD: [u8; 4] = [4, 5, 6, 7];

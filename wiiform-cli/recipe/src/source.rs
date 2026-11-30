@@ -16,6 +16,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
 use crate::{
+    archive,
     blob::Hashed,
     device::Collisions,
     files::open_regular_file,
@@ -119,7 +120,8 @@ impl fmt::Display for Shown<'_> {
     }
 }
 
-/// A file from one source, with its SHA-256 where the source needs one.
+/// A file from one source, with its SHA-256 where the source needs one, or
+/// one file of the archive it names.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = crate::schema::sha256_for_url)]
 pub(crate) struct Pinned {
@@ -128,6 +130,10 @@ pub(crate) struct Pinned {
     /// SHA-256 of the exact file, checked when given. Required for a url, and
     /// for a GitHub release asset whose release states none.
     sha256: Option<Sha256>,
+    /// The file to take from the archive (zip or RAR) the source names, by its
+    /// path in the archive, such as `uneoboot.dol`. `sha256` is then the
+    /// archive's.
+    member: Option<String>,
     // Serde cannot reject unknown keys next to flattened fields; they land here.
     #[serde(flatten)]
     #[schemars(skip)]
@@ -139,7 +145,11 @@ impl Pinned {
         if let Some(key) = self.unknown.keys().next() {
             bail!("unknown field `{key}`");
         }
-        self.source.read_checked(self.sha256, MEMORY_BOUNDS)
+        let bytes = self.source.read_checked(self.sha256, MEMORY_BOUNDS)?;
+        match self.member {
+            Some(member) => archive::member(&bytes, &member),
+            None => Ok(bytes),
+        }
     }
 }
 

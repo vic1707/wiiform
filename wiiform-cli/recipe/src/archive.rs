@@ -78,6 +78,16 @@ pub(crate) fn files(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
     files_where(bytes, |_| true)
 }
 
+/// The archive's file at `path`, as the archive lists it.
+pub(crate) fn member(bytes: &[u8], path: &str) -> Result<Vec<u8>> {
+    let found = files_where(bytes, |name| name == path)?;
+    let [(_, contents)] = <[_; 1]>::try_from(found).ok().with_context(|| {
+        format!("the archive holds no file {path}: give its path as the archive lists it")
+    })?;
+    ensure!(!contents.is_empty(), "the archive's {path} is empty");
+    Ok(contents)
+}
+
 /// The archive's files whose path `keep` accepts, held in memory.
 pub(crate) fn files_where(
     bytes: &[u8],

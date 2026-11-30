@@ -72,6 +72,11 @@ digest (GitHub records one for assets uploaded since June 2025; a given
 `sha256` must agree with it). A `path`, `inline` or `inline_xz` file needs none: the recipe
 already names or holds those bytes. The schema flags a `url` without `sha256`;
 a `github` asset's digest is only known once its release is looked up.
+Where the recipe reads one file into memory (Priiloader's `file.dol`, the
+`rvloader` and `d2x` releases, saves and `.gci` files), `member` takes that
+file out of the archive (zip or RAR) the source names, by its path as the
+archive lists it. `sha256` is then the archive's:
+`{url: https://…/booter.zip, sha256: …, member: uneoboot.dol}`.
 Reading a recipe loads, downloads and checks every file it names, before the
 build starts.
 The recipe supports 4.3E, 4.3U, and 4.3J, along with allowlisted
@@ -157,19 +162,24 @@ other hack goes in `hacks`, and combines with any of them.
 
 `file` gives Priiloader its boot file, the executable it keeps on the NAND
 (`main.bin`) and starts where `autoboot` or `return_to` is `file`, or from its
-menu. Autobooting USB Loader GX looks like this:
+menu. Autobooting USB Loader GX through its UNEO forwarder channel looks
+like this; the booter launches channel `UNEO`, so `titles.channels` must
+install that forwarder:
 
 ```yaml
 priiloader:
   autoboot: file
   return_to: autoboot
   file:
-    dol: { path: usbloader_gx/boot.dol, sha256: "…" }
-    hardware_access: true # AHBPROT off, as <ahb_access/> in the app's meta.xml
+    dol:
+      url: https://downloads.sourceforge.net/project/usbloadergx/Releases/Forwarders%20dols/UNEO%20Channel%20Booter%20for%20Priiloader.zip
+      sha256: 0a46cbcbdbaebb5a7b929b85da4ea3538ac8f567374e086cb9d33fcc3f219a5f # the zip's
+      member: uneoboot.dol
+    hardware_access: false # true for an app whose meta.xml has <ahb_access/>
 ```
 
-- `dol` takes any source, with `sha256` as for WADs, and must be a DOL of at
-  most 32 MiB.
+- `dol` takes any source, with `sha256` as for WADs, or one `member` of an
+  archive, and must be a DOL of at most 32 MiB.
 - `autoboot: file` and `return_to: file` require `file`. `rvloader` installs
   its own boot file, so it rules `file` out.
 - The NAND keeps that copy: updating the app on the SD card does not change
