@@ -85,6 +85,11 @@ nand:
     autoboot: system_menu # disabled/homebrew_channel/bootmii_ios/system_menu/file
     return_to: system_menu # system_menu/priiloader/autoboot/file
     shutdown_to: none # none/priiloader/autoboot
+    # The executable Priiloader keeps as its boot file: `file` destinations
+    # need it. Not with rvloader, which installs its own.
+    # file:
+    #   dol: { path: boot.dol, sha256: "…" }
+    #   hardware_access: true # as an app whose meta.xml has <ahb_access/>
     preferred_mount_point: auto # auto/sd/usb
     stop_disc: false
     lid_slot_on_error: false

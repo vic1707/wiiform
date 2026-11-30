@@ -1295,6 +1295,7 @@
               "priiloader": {
                 "properties": {
                   "autoboot": false,
+                  "file": false,
                   "return_to": false
                 }
               }
@@ -1725,6 +1726,18 @@
           "type": "boolean",
           "default": false
         },
+        "file": {
+          "description": "The executable Priiloader keeps as its boot file, `main.bin`.\n`autoboot: file` and `return_to: file` need it; `rvloader` installs its\nown instead.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PriiloaderFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "writeOnly": true
+        },
         "force_disc_ios": {
           "description": "The IOS that runs disc games, or none. The IOS must hold a cIOS.",
           "anyOf": [
@@ -1806,7 +1819,62 @@
           "default": false
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "autoboot": {
+                "const": "file"
+              }
+            },
+            "required": [
+              "autoboot"
+            ]
+          },
+          "then": {
+            "required": [
+              "file"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "return_to": {
+                "const": "file"
+              }
+            },
+            "required": [
+              "return_to"
+            ]
+          },
+          "then": {
+            "required": [
+              "file"
+            ]
+          }
+        }
+      ]
+    },
+    "PriiloaderFile": {
+      "description": "The executable Priiloader keeps on the NAND as its boot file and starts\nwhere `autoboot` or `return_to` is `file`. Priiloader's menu starts it too,\nas its installed file.",
+      "type": "object",
+      "properties": {
+        "dol": {
+          "description": "The DOL, such as an app's boot.dol or a forwarder, from any source with\n`sha256` as for WADs.",
+          "$ref": "#/$defs/Pinned"
+        },
+        "hardware_access": {
+          "description": "Start it with hardware access (AHBPROT off), as an app whose meta.xml\nhas `<ahb_access/>` needs.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "dol",
+        "hardware_access"
+      ]
     },
     "Profile": {
       "description": "The first Wi-Fi profile, as the console's network settings show it.",

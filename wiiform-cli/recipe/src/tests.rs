@@ -428,6 +428,56 @@ fn rvloader_release(bootloaders: &[&[u8]], wifi_module: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn priiloader_boots_the_file_the_recipe_gives() -> Result<()> {
+    let dol = crate::nand::rvloader::sample_dol(b"USB Loader GX");
+    let file = |dol: &[u8]| format!("{{dol: {{{}}}, hardware_access: true}}", inline_file(dol));
+    let priiloader = |settings: &str| read(&format!("menu: 4.3E\npriiloader: {{{settings}}}"));
+
+    let recipe = priiloader(&format!(
+        "autoboot: file, return_to: autoboot, file: {}",
+        file(&dol)
+    ))?;
+    let config = recipe.priiloader.context("expected Priiloader")?;
+    let boot_file = config.file.context("expected a boot file")?;
+    assert_eq!(
+        (&boot_file.dol[..], boot_file.hardware_access),
+        (&dol[..], true)
+    );
+    assert_eq!(config.autoboot, Some(Autoboot::File));
+    // Priiloader's menu starts the file too, so it needs no file destination.
+    assert!(
+        priiloader(&format!("file: {}", file(&dol)))?
+            .priiloader
+            .is_some()
+    );
+
+    for settings in ["autoboot: file", "return_to: file"] {
+        let result = priiloader(settings);
+        assert!(
+            message(result).contains("requires priiloader.file"),
+            "{settings}"
+        );
+    }
+    let mut outside = dol.clone();
+    outside.truncate(0x100 + 4);
+    for (bad, error) in [
+        (&b"not a dol"[..], "at most 32 MiB"),
+        (&vec![0; 0x200][..], "loads nothing"),
+        (&outside[..], "lies outside it"),
+    ] {
+        let result = priiloader(&format!("file: {}", file(bad)));
+        assert!(message(result).contains(error), "{error}");
+    }
+    assert!(
+        message(priiloader(
+            "file: {dol: {path: x}, hardware_access: true, extra: 1}"
+        ))
+        .contains("unknown field")
+    );
+    Ok(())
+}
+
+#[test]
 fn rvloader_requires_priiloader_and_owns_its_boot_settings() -> Result<()> {
     let dol = crate::nand::rvloader::sample_dol(b"RVLoader bootloader 00");
     const WD: [u8; 4] = [4, 5, 6, 7];
@@ -482,6 +532,9 @@ fn rvloader_requires_priiloader_and_owns_its_boot_settings() -> Result<()> {
         let result = read(format!("{good}\npriiloader: {{{setting}}}"));
         assert!(message(result).contains("remove them"), "{setting}");
     }
+    let file = format!("{{dol: {{{}}}, hardware_access: false}}", inline_file(&dol));
+    let result = read(format!("{good}\npriiloader: {{file: {file}}}"));
+    assert!(message(result).contains("remove file from priiloader"));
     let vga = rvloader(&sha(&release), "patch_out_wifi: true, vga: true");
     for (setup, error) in [
         ("", "requires setup.display.progressive"),
@@ -656,7 +709,7 @@ priiloader: {autoboot: system_menu, return_to: system_menu, shutdown_to: none,
                     || !optional
                     || matches!(
                         key.as_str(),
-                        "hacks" | "background_music" | "usb_gecko" | "force_disc_ios"
+                        "hacks" | "background_music" | "usb_gecko" | "force_disc_ios" | "file"
                     ),
                 "{path}.{key} may be left out but is not reported"
             );

@@ -78,6 +78,13 @@ impl Nand {
                     || self.bootmii.is_some(),
                 "priiloader.autoboot: bootmii_ios requires the bootmii key"
             );
+            let boots_file = priiloader.autoboot == Some(priiloader::Autoboot::File)
+                || priiloader.return_to == Some(priiloader::ReturnTo::File);
+            // With rvloader, the rvloader check below names the conflict.
+            ensure!(
+                !boots_file || priiloader.file.is_some() || self.rvloader.is_some(),
+                "priiloader's autoboot or return_to: file requires priiloader.file"
+            );
         }
         if let Some(setup) = &self.setup {
             ensure!(
@@ -96,6 +103,10 @@ impl Nand {
             ensure!(
                 priiloader.autoboot.is_none() && priiloader.return_to.is_none(),
                 "rvloader sets Priiloader's autoboot and return_to: remove them from priiloader"
+            );
+            ensure!(
+                priiloader.file.is_none(),
+                "rvloader installs Priiloader's file: remove file from priiloader"
             );
             if rvloader.vga {
                 let display = self.setup.as_ref().map(|setup| &setup.display);

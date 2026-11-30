@@ -37,6 +37,17 @@ pub(crate) fn list_values<T: JsonSchema>(schema: &mut Schema) {
     schema.insert("description".into(), description.into());
 }
 
+/// The Priiloader rule the schema states: a `file` destination needs `file`.
+pub(crate) fn priiloader_rules(schema: &mut Schema) {
+    let rules = ["autoboot", "return_to"].map(|key| {
+        json!({
+            "if": {"required": [key], "properties": {key: {"const": "file"}}},
+            "then": {"required": ["file"]}
+        })
+    });
+    schema.insert("allOf".into(), json!(rules));
+}
+
 /// The rules between `nand` keys that the schema states, for editors. The recipe
 /// checks the same rules when it is read: a schema is not run by the CLI.
 pub(crate) fn nand_rules(schema: &mut Schema) {
@@ -55,11 +66,11 @@ pub(crate) fn nand_rules(schema: &mut Schema) {
             "then": {"required": ["bootmii"]}
         }),
         // rvloader needs a priiloader section, and that section leaves out
-        // autoboot and return_to.
+        // autoboot, return_to and file.
         json!({"dependentRequired": {"rvloader": ["priiloader"]}}),
         json!({
             "if": {"required": ["rvloader"], "properties": {"rvloader": {"type": "object"}}},
-            "then": {"properties": {"priiloader": {"properties": {"autoboot": false, "return_to": false}}}}
+            "then": {"properties": {"priiloader": {"properties": {"autoboot": false, "return_to": false, "file": false}}}}
         }),
     ];
     // rvloader.vga needs setup.display.progressive, and pal60 on 4.3E.

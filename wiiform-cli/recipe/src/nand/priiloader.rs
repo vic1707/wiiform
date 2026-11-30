@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Priiloader settings and System Menu hacks.
+mod file;
 mod hack;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use self::hack::{BackgroundMusic, DiscIos, Hack, UsbGecko};
+pub use self::{
+    file::{BootFile, PriiloaderFile},
+    hack::{BackgroundMusic, DiscIos, Hack, UsbGecko},
+};
 
 /// Declares an option enum that the recipe and the command line spell the same way.
 macro_rules! options {
@@ -65,6 +69,7 @@ mod defaults {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[cfg_attr(feature = "cli", derive(clap::Args))]
 #[serde(deny_unknown_fields)]
+#[schemars(transform = crate::schema::priiloader_rules)]
 pub struct Priiloader {
     /// Autoboot destination. Defaults to the System Menu.
     #[cfg_attr(feature = "cli", arg(long, value_enum))]
@@ -125,6 +130,12 @@ pub struct Priiloader {
     #[cfg_attr(feature = "cli", arg(long, value_enum))]
     #[serde(default)]
     pub force_disc_ios: Option<DiscIos>,
+    /// The executable Priiloader keeps as its boot file, `main.bin`.
+    /// `autoboot: file` and `return_to: file` need it; `rvloader` installs its
+    /// own instead.
+    #[cfg_attr(feature = "cli", arg(skip))]
+    #[serde(default, skip_serializing)]
+    pub file: Option<BootFile>,
 }
 
 impl Priiloader {

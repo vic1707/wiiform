@@ -155,6 +155,27 @@ value: `background_music` (the two music hacks), `usb_gecko` (the two USB Gecko
 hacks) and `force_disc_ios` (the four "run disc games under IOS" hacks). Every
 other hack goes in `hacks`, and combines with any of them.
 
+`file` gives Priiloader its boot file, the executable it keeps on the NAND
+(`main.bin`) and starts where `autoboot` or `return_to` is `file`, or from its
+menu. Autobooting USB Loader GX looks like this:
+
+```yaml
+priiloader:
+  autoboot: file
+  return_to: autoboot
+  file:
+    dol: { path: usbloader_gx/boot.dol, sha256: "…" }
+    hardware_access: true # AHBPROT off, as <ahb_access/> in the app's meta.xml
+```
+
+- `dol` takes any source, with `sha256` as for WADs, and must be a DOL of at
+  most 32 MiB.
+- `autoboot: file` and `return_to: file` require `file`. `rvloader` installs
+  its own boot file, so it rules `file` out.
+- The NAND keeps that copy: updating the app on the SD card does not change
+  what Priiloader starts. A forwarder DOL that loads the app from the card
+  avoids that.
+
 ### Homebrew Channel
 
 ```yaml

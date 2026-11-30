@@ -351,8 +351,8 @@ fn build_with(
     )
 }
 
-/// Installs and configures Priiloader, and with `rvloader` does what RVLoader's
-/// installer does on top of it.
+/// Installs and configures Priiloader with its boot file, if it has one, and
+/// with `rvloader` does what RVLoader's installer does on top of it.
 pub fn install_priiloader(
     nand: &mut Nand,
     config: &Priiloader,
@@ -361,6 +361,10 @@ pub fn install_priiloader(
 ) -> Result<()> {
     nand.install_priiloader(priiloader_payload::APP)
         .context("cannot install Priiloader")?;
+    if let Some(file) = &config.file {
+        nand.install_priiloader_boot_file(&file.dol, file.hardware_access)
+            .context("cannot install Priiloader's boot file")?;
+    }
     let config = match rvloader {
         None => Cow::Borrowed(config),
         Some(rvloader) => {
