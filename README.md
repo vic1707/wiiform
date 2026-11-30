@@ -108,13 +108,14 @@ wiiform --seed console.seed.yaml --recipe recipe.yaml \
   [--boot-policy stock|preserve-source] [--menu 4.3E|4.3U|4.3J]
 ```
 
-NUS downloads are authenticated and kept in memory by default; no cache files
-are read or written. To reuse verified downloads, set `WIIFORM_NUS_CACHE` to a
-directory. Online builds create it automatically. For repeatable offline
-builds (including CI), set both
-`WIIFORM_NUS_CACHE` and `WIIFORM_NUS_OFFLINE=1`. An offline cache miss fails.
-The title cache stores only files that pass Wii title signature and content
-checks; `files/` holds the verified device downloads, by SHA-256.
+Downloads last only as long as the build by default: Nintendo titles stay in
+memory, and the recipe's files wait in a temporary directory removed with the
+build. To reuse verified downloads across builds, set `WIIFORM_CACHE` to a
+directory; online builds create it. It holds the Nintendo titles, only files
+that pass Wii title signature and content checks, and in `files/` the recipe's
+verified downloads, by SHA-256. For repeatable offline builds (including CI),
+also set `WIIFORM_NUS_OFFLINE=1`: a Nintendo title missing from the cache then
+fails the build.
 
 The output must be a new directory. A successful build publishes it whole:
 `sd/` holds `nand.bin` and its matching BootMii `keys.bin` (where BootMii
@@ -398,7 +399,7 @@ so a bundle writing the same path gets the usual warning.
 All files are downloaded and checked when the recipe is read, before the NAND
 build. Device files are streamed to disk rather than held in memory, so a
 multi-gigabyte release works. Each verified download is stored under its
-SHA-256: in `WIIFORM_NUS_CACHE/files` when that is set, so the next build reuses
+SHA-256: in `WIIFORM_CACHE/files` when that is set, so the next build reuses
 it, or in a temporary directory removed with the build otherwise. The one size
 limit is FAT32's: a file of 4 GiB or more stops the build, since the card and
 USB drive cannot hold it. Open Shop Channel only serves the latest version of each app, so recipes
@@ -510,7 +511,7 @@ release archive with its own source and `sha256`.
 
 - **Built from `d2x`:** wiiform reads the release's `ciosmaps.xml` and
   modules, downloads the base IOS version the map names from NUS (with the
-  NUS cache), applies the map's patches and modules, sets the slot and
+  cache), applies the map's patches and modules, sets the slot and
   revision, and fakesigns the result. That's what d2x's installer does on the
   console and what WiiPy's `ciosbuild` does on a computer; a d2x v11 beta3
   build matched an independent build byte for byte.
@@ -530,7 +531,7 @@ wii-nand install-cios INPUT_NAND OUTPUT_NAND FILE --sha256 HEX [--d2x] \
 ```
 
 `FILE` is a WAD path or HTTPS URL, or with `--d2x` the d2x release to build
-from (the NUS cache settings apply).
+from (the cache settings apply).
 
 ### Seed input
 
@@ -584,7 +585,7 @@ wii-nand remove-title INPUT OUTPUT TITLE_ID
 wii-nand install-priiloader INPUT OUTPUT --hack fix_480p --hack block_disc_updates
 ```
 
-`wii-nand install-title` uses the same `WIIFORM_NUS_CACHE` and
+`wii-nand install-title` uses the same `WIIFORM_CACHE` and
 `WIIFORM_NUS_OFFLINE` environment variables as `wiiform`.
 
 Each edit requires a new output path. Run `wii-nand <command> --help` for

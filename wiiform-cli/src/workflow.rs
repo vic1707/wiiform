@@ -23,7 +23,7 @@ use crate::{
     seed::{self, StockSeed},
 };
 
-pub use crate::native::{BootPolicy, NusCache};
+pub use crate::native::{BootPolicy, Cache};
 
 /// The BootMii as IOS to install for `bootmii`, or None when the console only
 /// runs BootMii as boot2 (still reachable). A console with neither is an error.
@@ -45,17 +45,18 @@ pub struct BuildOptions {
     /// directory when it comes from stdin.
     pub recipe: FileOrStdin,
     pub output: PathBuf,
-    pub cache: NusCache,
+    pub cache: Cache,
     pub boot_policy: BootPolicy,
     pub menu: Option<Menu>,
     /// What happens when two device entries write the same path.
     pub collisions: Collisions,
 }
 
-impl NusCache {
-    /// NUS uses memory-only downloads by default. Set `WIIFORM_NUS_CACHE` to reuse
-    /// authenticated files across builds, and `WIIFORM_NUS_OFFLINE=1` to require
-    /// that cache to contain every requested file.
+impl Cache {
+    /// Downloads last only as long as the build by default. Set `WIIFORM_CACHE`
+    /// to reuse them across builds: authenticated Nintendo titles, and the
+    /// recipe's verified files in `files/`. `WIIFORM_NUS_OFFLINE=1` requires
+    /// the cache to hold every Nintendo title requested.
     pub fn from_environment() -> Result<Self> {
         let offline = match std::env::var("WIIFORM_NUS_OFFLINE") {
             Ok(value) if value == "1" || value.eq_ignore_ascii_case("true") => true,
@@ -64,13 +65,13 @@ impl NusCache {
             Err(std::env::VarError::NotPresent) => false,
             Err(error) => return Err(error.into()),
         };
-        match std::env::var_os("WIIFORM_NUS_CACHE").filter(|path| !path.is_empty()) {
+        match std::env::var_os("WIIFORM_CACHE").filter(|path| !path.is_empty()) {
             Some(path) => Ok(Self::Directory {
                 path: resolve_cache(Path::new(&path))?,
                 offline,
             }),
             None => {
-                ensure!(!offline, "WIIFORM_NUS_OFFLINE requires WIIFORM_NUS_CACHE");
+                ensure!(!offline, "WIIFORM_NUS_OFFLINE requires WIIFORM_CACHE");
                 Ok(Self::Memory)
             }
         }
@@ -84,14 +85,11 @@ impl NusCache {
                 path,
                 offline: true,
             } => {
-                ensure!(
-                    path.is_dir(),
-                    "offline NUS cache must be an existing directory"
-                );
+                ensure!(path.is_dir(), "offline cache must be an existing directory");
                 Ok(())
             }
             Self::Directory { path, .. } => {
-                fs::create_dir_all(path).context("cannot create NUS cache")
+                fs::create_dir_all(path).context("cannot create the cache")
             }
         }
     }
@@ -162,7 +160,7 @@ fn create_stock(
     seed: &mut StockSeed,
     menu: Menu,
     boot_policy: BootPolicy,
-    cache: &NusCache,
+    cache: &Cache,
 ) -> Result<(Nand, StockIdentity)> {
     let mut nand = Nand::zeroed()?;
     let identity = nand.initialize_image(seed, menu, boot_policy)?;
@@ -182,7 +180,7 @@ fn build_with(
     create_stock: impl FnOnce(&Recipe) -> Result<(Nand, StockIdentity, seed::Bootmii, Network)>,
 ) -> Result<()> {
     validate_output(&options.output)?;
-    if let NusCache::Directory { path, .. } = &options.cache {
+    if let Cache::Directory { path, .. } = &options.cache {
         let output = output_parent(&options.output)?
             .canonicalize()?
             .join(options.output.file_name().context("output needs a name")?);
@@ -192,11 +190,11 @@ fn build_with(
         );
     }
 
-    // Downloaded device files wait in the NUS cache when there is one, so the next
+    // Downloaded device files wait in the cache when there is one, so the next
     // build reuses them; otherwise in a directory removed when this build ends.
     let (store, _scratch) = match &options.cache {
-        NusCache::Directory { path, .. } => (path.join("files"), None),
-        NusCache::Memory => {
+        Cache::Directory { path, .. } => (path.join("files"), None),
+        Cache::Memory => {
             let directory = Builder::new()
                 .prefix(".wiiform-downloads-")
                 .tempdir_in(output_parent(&options.output)?)
@@ -359,7 +357,7 @@ pub fn install_priiloader(
     nand: &mut Nand,
     config: &Priiloader,
     rvloader: Option<&Rvloader>,
-    cache: &NusCache,
+    cache: &Cache,
 ) -> Result<()> {
     nand.install_priiloader(priiloader_payload::APP)
         .context("cannot install Priiloader")?;
@@ -426,7 +424,7 @@ fn resolve_cache(path: &Path) -> Result<PathBuf> {
                 }
                 _ => existing.push(component.as_os_str()),
             },
-            Err(error) => return Err(error).context("cannot resolve NUS cache path"),
+            Err(error) => return Err(error).context("cannot resolve the cache path"),
         }
     }
     Ok(existing)
@@ -561,7 +559,7 @@ mod tests {
         let expected = work.path().canonicalize()?.join("cache/contents");
         let path = resolve_cache(&work.path().join("missing/../cache/contents"))?;
         assert_eq!(path, expected);
-        let cache = |offline| NusCache::Directory {
+        let cache = |offline| Cache::Directory {
             path: path.clone(),
             offline,
         };
@@ -702,7 +700,7 @@ mod tests {
             seed: seed.to_str().context("UTF-8 path")?.parse()?,
             recipe: recipe.to_str().context("UTF-8 path")?.parse()?,
             output: output.clone(),
-            cache: NusCache::Memory,
+            cache: Cache::Memory,
             boot_policy: BootPolicy::Stock,
             menu: None,
             collisions: Collisions::default(),

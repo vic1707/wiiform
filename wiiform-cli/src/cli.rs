@@ -6,7 +6,7 @@ use rustix::{fs::Mode, process::umask};
 
 /// Runs a command with owner-only file creation and one error format.
 ///
-/// Seeds, keys, NAND images and the NUS cache are private, so every file a
+/// Seeds, keys, NAND images and the download cache are private, so every file a
 /// command creates is restricted to the owner.
 pub fn run(name: &str, command: impl FnOnce() -> anyhow::Result<()>) -> ExitCode {
     umask(Mode::RWXG | Mode::RWXO);

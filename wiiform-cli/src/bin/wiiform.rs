@@ -4,7 +4,7 @@ use clap::Parser;
 use std::{path::PathBuf, process::ExitCode};
 use wiiform::{
     recipe::{Collisions, Menu},
-    workflow::{self, BootPolicy, BuildOptions, FileOrStdin, NusCache},
+    workflow::{self, BootPolicy, BuildOptions, Cache, FileOrStdin},
 };
 
 #[derive(Debug, Parser)]
@@ -51,7 +51,7 @@ fn run(cli: Cli) -> Result<()> {
         seed: cli.seed,
         recipe: cli.recipe,
         output: cli.output,
-        cache: NusCache::from_environment()?,
+        cache: Cache::from_environment()?,
         boot_policy: cli.boot_policy,
         menu: cli.menu,
         collisions: cli.collisions,

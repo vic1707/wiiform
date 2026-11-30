@@ -70,19 +70,22 @@ pub enum BootPolicy {
     PreserveSource,
 }
 
-/// Where Nintendo titles come from.
+/// Where downloads are kept: Nintendo titles, and the recipe's files by SHA-256
+/// in `files/`.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum NusCache {
-    /// Download into memory and keep nothing.
+pub enum Cache {
+    /// Keep nothing past the build: titles stay in memory, files in a
+    /// temporary directory.
     Memory,
-    /// Reuse files in a directory. Offline, a missing file is an error.
+    /// Reuse downloads in a directory. Offline, a missing Nintendo title is an
+    /// error.
     Directory {
         path: std::path::PathBuf,
         offline: bool,
     },
 }
 
-impl NusCache {
+impl Cache {
     fn ffi(&self) -> Result<ffi::NusCache<'_>> {
         Ok(match self {
             Self::Memory => ffi::NusCache {
@@ -91,10 +94,10 @@ impl NusCache {
             },
             Self::Directory { path, offline } => {
                 let directory = path.to_str().with_context(|| {
-                    format!("NUS cache directory must be UTF-8: {}", path.display())
+                    format!("cache directory must be UTF-8: {}", path.display())
                 })?;
                 // The bridge spells "no cache" as an empty directory.
-                ensure!(!directory.is_empty(), "NUS cache directory is empty");
+                ensure!(!directory.is_empty(), "cache directory is empty");
                 ffi::NusCache {
                     directory,
                     offline: *offline,
@@ -257,7 +260,7 @@ impl Nand {
 
     pub fn install_nus_title(
         &mut self,
-        cache: &NusCache,
+        cache: &Cache,
         title_id: TitleId,
         version: u16,
     ) -> Result<InstalledWad> {
@@ -272,7 +275,7 @@ impl Nand {
     /// [`Self::install_nus_title`].
     pub fn install_rvloader_ios(
         &mut self,
-        cache: &NusCache,
+        cache: &Cache,
         ios: &rvloader::Ios,
         wifi_module: &[u8],
     ) -> Result<InstalledWad> {
@@ -314,7 +317,7 @@ impl Nand {
     /// Builds a d2x cIOS from its NUS base IOS and installs it like [`Self::install_cios`].
     pub fn install_built_cios(
         &mut self,
-        cache: &NusCache,
+        cache: &Cache,
         build: &cios::Build,
         target: &cios::Target,
     ) -> Result<InstalledWad> {

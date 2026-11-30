@@ -8,9 +8,7 @@ use wiiform::{
         Priiloader, ResolvedPath, Rvloader, Sha256, TitleId, Wad,
         nand::{rvloader, titles::cios},
     },
-    workflow::{
-        NusCache, install_priiloader, publish_edit, validate_output, warn_if_already_present,
-    },
+    workflow::{Cache, install_priiloader, publish_edit, validate_output, warn_if_already_present},
 };
 
 #[derive(Parser)]
@@ -108,7 +106,7 @@ fn run(cli: Cli) -> Result<()> {
             title_id,
             version,
         } => {
-            let cache = NusCache::from_environment()?;
+            let cache = Cache::from_environment()?;
             image.edit(|nand| {
                 cache.prepare()?;
                 warn_if_already_present(&nand.install_nus_title(&cache, title_id, version)?);
@@ -153,7 +151,7 @@ fn run(cli: Cli) -> Result<()> {
             target,
         } => {
             let build = cios::Build::from_release(file, sha256, target.base.into())?;
-            let cache = NusCache::from_environment()?;
+            let cache = Cache::from_environment()?;
             image.edit(|nand| {
                 cache.prepare()?;
                 warn_if_already_present(&nand.install_built_cios(&cache, &build, &target)?);
@@ -167,7 +165,7 @@ fn run(cli: Cli) -> Result<()> {
             rvloader,
         } => {
             let rvloader = rvloader.map(Rvloader::try_from).transpose()?;
-            let cache = NusCache::from_environment()?;
+            let cache = Cache::from_environment()?;
             image.edit(|nand| install_priiloader(nand, &config, rvloader.as_ref(), &cache))
         }
     }
