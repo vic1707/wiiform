@@ -177,10 +177,11 @@ struct SeedManifest {
     boot_blocks: BootBlocks,
     settings: Settings,
     bootmii: BootmiiSection,
-    /// The console's Wi-Fi profile file, when it has one.
+    /// The console's Wi-Fi profile file, when it holds anything.
     #[serde(skip_serializing_if = "Option::is_none")]
     wifi: Option<Stored<WifiFields>>,
-    /// The BT.DINF registrations of the console's Wiimotes, when it has any.
+    /// The console's BT.DINF value, which registers its Wiimotes, when it holds
+    /// anything.
     #[serde(skip_serializing_if = "Option::is_none")]
     wiimotes: Option<Stored<Vec<RegistrationFields>>>,
 }
@@ -339,16 +340,29 @@ fn format_address(address: [u8; 6]) -> String {
     address.map(|byte| format!("{byte:02x}")).join(":")
 }
 
-/// The stored form of a Wi-Fi profile file, as its fields when they rebuild it.
-fn stored_wifi(file: Vec<u8>) -> Stored<WifiFields> {
-    let fields = WifiFields::of(&file);
-    Stored::of(file, fields)
+/// Whether `bytes` hold anything: a console with no Wi-Fi profile has a
+/// `config.dat` of zeros, and one with no Wiimote a BT.DINF of zeros. A seed
+/// leaves those out rather than keep a value that means nothing.
+fn holds_anything(bytes: &[u8]) -> bool {
+    bytes.iter().any(|&byte| byte != 0)
 }
 
-/// The stored form of a BT.DINF value, as its registrations when they rebuild it.
-fn stored_wiimotes(value: Vec<u8>) -> Stored<Vec<RegistrationFields>> {
-    let fields = RegistrationFields::list_of(&value);
-    Stored::of(value, fields)
+/// The stored form of a Wi-Fi profile file, as its fields when they rebuild it;
+/// none when the file is missing or zeros.
+fn stored_wifi(file: Vec<u8>) -> Option<Stored<WifiFields>> {
+    holds_anything(&file).then(|| {
+        let fields = WifiFields::of(&file);
+        Stored::of(file, fields)
+    })
+}
+
+/// The stored form of a BT.DINF value, as its registrations when they rebuild it;
+/// none when the value is missing or zeros.
+fn stored_wiimotes(value: Vec<u8>) -> Option<Stored<Vec<RegistrationFields>>> {
+    holds_anything(&value).then(|| {
+        let fields = RegistrationFields::list_of(&value);
+        Stored::of(value, fields)
+    })
 }
 
 /// The key footer, split into groups that each change for one reason. Each
@@ -717,9 +731,8 @@ fn write_seed<W: Write>(mut writer: W, parts: ffi::SeedParts) -> Result<()> {
             }),
         }
         .into(),
-        wifi: (!parts.wifi_config.is_empty()).then(|| stored_wifi(parts.wifi_config)),
-        wiimotes: (!parts.wiimote_registrations.is_empty())
-            .then(|| stored_wiimotes(parts.wiimote_registrations)),
+        wifi: stored_wifi(parts.wifi_config),
+        wiimotes: stored_wiimotes(parts.wiimote_registrations),
     };
     serde_saphyr::to_io_writer(&mut writer, &manifest).context("cannot serialize Wii seed YAML")?;
     writer.flush().context("cannot write Wii seed YAML")
@@ -907,7 +920,7 @@ mod tests {
     fn a_profile_that_its_fields_rebuild_is_written_as_fields() -> Result<()> {
         let file = profile_file()?;
         let mut seed = manifest(stock_bootmii())?;
-        seed.wifi = Some(stored_wifi(file.clone()));
+        seed.wifi = stored_wifi(file.clone());
         let written = yaml(&seed)?;
         assert!(written.contains("ssid: HomeNet"), "{written}");
         assert!(written.contains("passphrase: correct horse"), "{written}");
@@ -925,7 +938,7 @@ mod tests {
         let mut file = profile_file()?;
         file[3000] = 0x44;
         let mut seed = manifest(stock_bootmii())?;
-        seed.wifi = Some(stored_wifi(file.clone()));
+        seed.wifi = stored_wifi(file.clone());
         let written = yaml(&seed)?;
         assert!(
             written.contains("\n  blob:") && !written.contains("ssid:"),
@@ -938,7 +951,7 @@ mod tests {
     #[test]
     fn an_edited_field_is_refused_rather_than_written() -> Result<()> {
         let mut seed = manifest(stock_bootmii())?;
-        seed.wifi = Some(stored_wifi(profile_file()?));
+        seed.wifi = stored_wifi(profile_file()?);
         let edited = yaml(&seed)?.replace("ssid: HomeNet", "ssid: OtherNet");
         let error = read(&edited).err().context("expected a refusal")?;
         assert_eq!(format!("{error:#}"), "wifi does not match its SHA-256");
@@ -952,7 +965,7 @@ mod tests {
             name: b"Nintendo RVL-CNT-01".to_vec(),
         }])?;
         let mut seed = manifest(stock_bootmii())?;
-        seed.wiimotes = Some(stored_wiimotes(value.clone()));
+        seed.wiimotes = stored_wiimotes(value.clone());
         let written = yaml(&seed)?;
         assert!(written.contains("a4:5c:27:09:f9:8a"), "{written}");
         assert!(written.contains("name: Nintendo RVL-CNT-01"), "{written}");
@@ -966,6 +979,22 @@ mod tests {
         assert!(!written.contains("wifi:") && !written.contains("wiimotes:"));
         let seed = read(&written)?;
         assert!(seed.wifi_config().is_none() && seed.wiimotes().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_profile_or_registrations_of_zeros_are_left_out() -> Result<()> {
+        // What a console that never joined a network or synced a Wiimote holds,
+        // and what a build without `wifi` or `wiimotes` writes.
+        assert!(stored_wifi(vec![0; WIFI_CONFIG_BYTES]).is_none());
+        assert!(stored_wifi(Vec::new()).is_none());
+        let unpaired = wiimotes::encode_registrations(&[])?;
+        assert!(stored_wiimotes(unpaired).is_none());
+        // A single set byte is kept, as bytes when the fields cannot rebuild it.
+        let mut value = vec![0; wiimotes::REGISTRATION_BYTES];
+        value[1 + 10 * 70] = 0xa4;
+        let stored = stored_wiimotes(value).context("expected the value kept")?;
+        assert!(stored.fields.is_none() && stored.blob.is_some());
         Ok(())
     }
 
