@@ -55,6 +55,14 @@ description = "Rewrite docs/wiiform.recipe.schema.json from the recipe types"
 env = { UPDATE_SCHEMA = "1" }
 run = "cargo test --locked -p wiiform-recipe committed_schema"
 
+[priiloader]
+description = "Rewrite wiiform-cli/assets/priiloader from the pinned Priiloader release"
+run = "python3 -I tools/priiloader-extract.py wiiform-cli/assets/priiloader"
+
+["check:priiloader"]
+description = "Check wiiform-cli/assets/priiloader against the pinned Priiloader release (downloads it)"
+run = "python3 -I tools/priiloader-extract.py --check wiiform-cli/assets/priiloader"
+
 [image]
 description = "Build the three container images"
 run = "docker buildx bake"

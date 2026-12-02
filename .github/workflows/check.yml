@@ -44,6 +44,10 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install qt@5
       - run: mise run test
+      # The committed Priiloader assets must be what the pinned release extracts to.
+      - name: Check the Priiloader assets
+        if: runner.os == 'Linux'
+        run: mise run check:priiloader
 
   # Each image runs its command's --version while it builds, which is the smoke test.
   # Runs only when every test leg passed, so a failing test publishes nothing.

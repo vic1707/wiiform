@@ -1,0 +1,53 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "lockFileMaintenance": {
+    "enabled": true
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Priiloader release the committed assets are extracted from. A bump fails `mise run check:priiloader` until the assets and the library's pins follow it (see tools/priiloader-extract.py).",
+      "managerFilePatterns": [
+        "/^tools/priiloader-extract\\.py$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n[A-Z_]+ = \"(?<currentValue>[^\"]+)\""
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "wiiqt-tools release the wiiqt-nand package builds: its version (xmake caches packages by it) and the tag's commit",
+      "managerFilePatterns": [
+        "/^xmake/wiiqt-nand\\.lua$/",
+        "/^xmake\\.lua$/"
+      ],
+      "matchStrings": [
+        "add_versions\\(\"(?<currentValue>[^\"]+)\", \"(?<currentDigest>[0-9a-f]{40})\"\\)",
+        "add_requires\\(\"wiiqt-nand (?<currentValue>[^\"]+)\"\\)"
+      ],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "vic1707/wiiqt-tools",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One PR for the mise CLI that mise-action installs in CI and the mise image the containers build from",
+      "matchDepNames": [
+        "jdx/mise",
+        "ghcr.io/jdx/mise"
+      ],
+      "groupName": "mise"
+    },
+    {
+      "description": "xmake 3.1.2's macOS ARM bundle fails at startup with a missing core script (see .mise.toml)",
+      "matchDepNames": [
+        "github:xmake-io/xmake"
+      ],
+      "allowedVersions": "!/^v?3\\.1\\.2$/"
+    }
+  ]
+}

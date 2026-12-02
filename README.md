@@ -145,6 +145,8 @@ its first start. `tools/wc24-first-boot.py` makes the embedded files from a
 console's dump; see `wiiform-cli/src/first_boot.rs`.
 
 The commands carry the pinned Priiloader app and hack definitions.
+`tools/priiloader-extract.py` (`mise run priiloader`) rebuilds them from
+Priiloader's release; CI checks them with `mise run check:priiloader`.
 Use `priiloader: {}` to install with pinned defaults.
 Settings sit directly under `priiloader`, and `hacks` lists the hacks to
 enable. Each application replaces the settings and disables unlisted hacks.
