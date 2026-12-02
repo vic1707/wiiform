@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Titles to install, by kind: the `titles` key.
 pub mod channel;
 pub mod cios;

@@ -1,11 +1,11 @@
 set_project("wiiform")
 set_version("0.1.0")
-set_license("GPL-2.0-only")
+set_license("GPL-3.0-or-later")
 set_languages("cxx20")
 add_rules("mode.release", "mode.debug")
 
 includes("xmake/wiiqt-nand.lua")
-add_requires("wiiqt-nand 0.3.0")
+add_requires("wiiqt-nand 0.4.0")
 
 local private_headers = {
     "wiiform-lib/src/common",
@@ -23,6 +23,20 @@ target("wiiform-core")
     add_files("wiiform-lib/src/**/*.cpp")
     add_cxxflags("-Wall", "-Wextra", "-pedantic")
     set_targetdir("build/lib")
+    -- The license texts of the packages it links go beside it, for release images.
+    after_build(function (target)
+        for _, pkg in ipairs(target:orderpkgs()) do
+            local licenses = path.join(pkg:installdir(), "share", "licenses")
+            if os.isdir(licenses) then
+                -- replaced whole, so files a new package version dropped go too
+                for _, dir in ipairs(os.dirs(path.join(licenses, "*"))) do
+                    local dest = path.join(os.projectdir(), "build", "licenses", path.filename(dir))
+                    os.tryrm(dest)
+                    os.cp(dir, dest)
+                end
+            end
+        end
+    end)
 target_end()
 
 for name, source in pairs({

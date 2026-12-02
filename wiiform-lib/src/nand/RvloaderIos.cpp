@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Mirrors what RVLoader v2.1's installer (installer/source/iosinst.cpp, GPL-3.0,
 // https://github.com/Aurelio92/RVLoader) does to an IOS whose modules are on the
 // NAND. Only the facts are reproduced here: the module layout, the byte patterns

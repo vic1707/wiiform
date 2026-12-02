@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! BootMii as IOS: the `bootmii` key.
 use schemars::JsonSchema;
 use serde::Deserialize;

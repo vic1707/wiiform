@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Building a d2x cIOS from its release: the modules and ciosmaps.xml.
 //!
 //! The map's format follows d2x's installer; how it is applied follows

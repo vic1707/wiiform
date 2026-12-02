@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! d2x cIOS: the `titles.cios` key.
 pub mod d2x;
 pub mod target;

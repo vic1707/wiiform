@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The recipe Wiiform works from, as serde reads it.
 //!
 //! Each top-level key has a module of the same name. Deserializing a

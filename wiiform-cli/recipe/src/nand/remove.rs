@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Stock channels to take off the image: the `remove` key.
 use schemars::JsonSchema;
 use serde::Deserialize;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Values a recipe leaves out and Wiiform fills in, so a build can say so.
 //!
 //! Each such key has its own serde default function, which serde calls only

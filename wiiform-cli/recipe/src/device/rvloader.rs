@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! RVLoader's settings: its own `/rvloader/config.cfg`, and each game's
 //! `/rvloader/configs/<ID>.cfg`. Both hold one `Key = value` line per setting.
 //! RVLoader reads a missing key as its default, so only the keys given are

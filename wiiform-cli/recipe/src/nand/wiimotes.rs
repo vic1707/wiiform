@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The `wiimotes` key: the Wiimotes the console has registered, kept from the seed.
 //! They are written into SYSCONF with the system settings, so `setup` is required.
 use anyhow::{Result, ensure};

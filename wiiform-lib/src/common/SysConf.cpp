@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Format references are Dolphin's SysConf.cpp, libogc's conf.c and WiiBrew's
 // SYSCONF name lookup table, verified against original Wii captures.
 #include <SysConf.hpp>

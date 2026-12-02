@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Glob → directory pairs choosing what an archive puts where.
 use std::collections::BTreeMap;
 

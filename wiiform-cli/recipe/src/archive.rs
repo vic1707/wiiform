@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The files of a zip or RAR archive: on disk for device files, in memory for
 //! the small releases read whole.
 use std::{

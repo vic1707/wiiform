@@ -48,12 +48,19 @@ run = [
 
 [test]
 description = "Run every check"
-depends = ["test:native", "test:rust"]
+depends = ["test:native", "test:rust", "licenses"]
 
 [schema]
 description = "Rewrite docs/wiiform.recipe.schema.json from the recipe types"
 env = { UPDATE_SCHEMA = "1" }
 run = "cargo test --locked -p wiiform-recipe committed_schema"
+
+[licenses]
+description = "Write the Rust crates' license texts to build/licenses; fails on a license about.toml does not accept"
+run = [
+  "mkdir -p build/licenses",
+  "cargo about generate --locked --fail about.hbs -o build/licenses/rust-crates.txt",
+]
 
 [priiloader]
 description = "Rewrite wiiform-cli/assets/priiloader from the pinned Priiloader release"

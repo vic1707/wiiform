@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Editor help the derived JSON Schema cannot give on its own.
 use schemars::{JsonSchema, Schema};
 use serde_json::{Value, json};

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! WAD payloads, read and checked while a recipe is deserialized.
 use std::{ops::RangeInclusive, path::PathBuf};
 

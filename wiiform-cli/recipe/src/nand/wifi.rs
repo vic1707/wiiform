@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The `wifi` key: the console's Wi-Fi profile, kept from the seed or set here.
 //! The profile is `/shared2/sys/net/02/config.dat`, and only its first profile
 //! is written.

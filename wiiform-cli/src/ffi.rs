@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The CXX bridge to the Wiiform C++ library.
 //!
 //! The enums are the library's own (`wiiform/types.hpp`): CXX checks at compile

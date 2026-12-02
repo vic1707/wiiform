@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 use std::fs;
 
 use base64::{Engine, engine::general_purpose::STANDARD};

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Saves RVLoader's games find on the drive.
 use anyhow::{Result, ensure};
 use schemars::JsonSchema;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Nintendo IOS from NUS: the `titles.ios` key.
 use nnn::nnn;
 use schemars::JsonSchema;

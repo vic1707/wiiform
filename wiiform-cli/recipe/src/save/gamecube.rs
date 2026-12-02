@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! GameCube saves: `.gci` files gathered into a memory card image as
 //! Nintendont reads it, `/saves/<ID>.raw` with RVLoader.
 //!

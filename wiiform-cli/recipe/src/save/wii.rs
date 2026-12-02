@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Wii saves: the files of a game's data folder, decoded from the Wii Menu's SD
 //! export (`data.bin`) or taken from an archive of the folder.
 //!

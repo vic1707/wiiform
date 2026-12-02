@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Where a recipe gets a file from, shared by WADs and device files.
 use std::{
     cell::RefCell,

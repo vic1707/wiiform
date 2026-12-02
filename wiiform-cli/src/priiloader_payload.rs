@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Priiloader 0.10.0, redistributed unmodified from its release (see `THIRD_PARTY.md`).
 //! The library checks both payloads against their pinned hashes before writing them.
 

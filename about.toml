@@ -1,0 +1,28 @@
+# cargo-about: the licenses the shipped Rust crates may use, and where
+# `mise run licenses` gathers their texts from. A crate under any other
+# license fails the task, and with it CI.
+accepted = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "Unicode-3.0",
+  "Unlicense",
+  "WTFPL",
+  "Zlib",
+]
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# The workspace's own crates are GPL-3.0-or-later, see LICENSE.
+private = { ignore = true }

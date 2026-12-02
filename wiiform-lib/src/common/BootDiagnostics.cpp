@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Boot2 map layout follows giantpune's WiiQt Blocks0to7 parser.
 #include <BootDiagnostics.hpp>
 #include <Support.hpp>

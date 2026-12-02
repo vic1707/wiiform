@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Applies a d2x ciosmaps.xml base entry (patches and modules) to a stock IOS,
 // as d2x's installer and WiiPy's ciosbuild (MIT, https://github.com/NinjaCheetah/WiiPy) do.
 #include <CiosBuild.hpp>

@@ -662,6 +662,10 @@ tests to pass on the same commit.
 
 ## License and attribution
 
-Wiiform and migrated code are distributed under GPL-2.0-only. See
-[`LICENSE`](LICENSE) and [`THIRD_PARTY.md`](THIRD_PARTY.md) for
-the license and upstream attribution record.
+Wiiform is distributed under the GNU GPL, version 3 or (at your option) any
+later version (GPL-3.0-or-later), see [`LICENSE`](LICENSE). The commands link
+WiiQt, which is GPL-3.0-only, so the built commands and images are under
+GPLv3. [`THIRD_PARTY.md`](THIRD_PARTY.md) records every component and its
+license. Each image carries the license notices of what it contains under
+`/usr/share/licenses/wiiform` and `/usr/share/doc`, with `SOURCE.txt`
+saying where to get the source.

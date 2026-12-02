@@ -35,8 +35,20 @@ RUN --mount=type=cache,id=wiiform-cargo-$TARGETARCH,target=/app/build/cargo,uid=
     && ldd build/bin/* build/lib/*.so \
         | awk '$1 ~ "^/" { print $1 } $3 ~ "^/" { print $3 }' | grep -v '^/app/' | sort -u \
         | xargs cp --parents -L -t rootfs /etc/ssl/certs/ca-certificates.crt
+# License notices and source pointers for everything rootfs/ holds and the
+# commands contain; see tools/image-notices.sh. The revision comes last so a
+# new commit does not rebuild the layers above.
+ARG WIIFORM_REVISION=unknown
+RUN mise run licenses \
+    && WIIFORM_REVISION="$WIIFORM_REVISION" tools/image-notices.sh rootfs
 
 FROM scratch AS runtime
+ARG WIIFORM_REVISION=unknown
+# Wiiform is GPL-3.0-or-later and links WiiQt, GPL-3.0-only: the commands are
+# under GPLv3. Every notice is under /usr/share/licenses and /usr/share/doc.
+LABEL org.opencontainers.image.licenses="GPL-3.0-or-later AND GPL-3.0-only" \
+      org.opencontainers.image.source="https://github.com/vic1707/wiiform" \
+      org.opencontainers.image.revision="$WIIFORM_REVISION"
 COPY --from=builder /app/rootfs /
 COPY --from=builder /app/build/lib/libwiiform-core.so /usr/local/lib/
 USER 65534:65534

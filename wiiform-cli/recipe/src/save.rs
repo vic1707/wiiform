@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Game saves a recipe puts in place: Wii saves for the NAND or RVLoader's
 //! emulated NAND, and GameCube saves as Nintendont memory cards.
 pub mod gamecube;

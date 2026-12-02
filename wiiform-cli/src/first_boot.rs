@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The files the Wii Menu creates the first time a console starts and that games
 //! rely on: WiiConnect24's, under `/shared2/wc24`. Without them Mario Kart Wii
 //! cannot create a save, so every build writes them.

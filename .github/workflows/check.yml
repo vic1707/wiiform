@@ -69,6 +69,7 @@ jobs:
       # Pull request names are not valid tags; only published builds use the ref name.
       TAG: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) && github.ref_name || 'ci' }}-${{ matrix.arch }}
       PUBLISH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) }}
+      WIIFORM_REVISION: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:

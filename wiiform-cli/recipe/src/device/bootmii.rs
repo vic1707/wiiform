@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! BootMii's settings file, `/bootmii/bootmii.ini`. BootMii never writes it; the
 //! recipe does.
 //!

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The archive folder that becomes an app's folder: the `folder` key.
 use anyhow::{Result, bail};
 use globset::{Glob, GlobMatcher};

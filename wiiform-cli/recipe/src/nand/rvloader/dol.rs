@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The DOLs an executable carries as data, such as the bootloader inside
 //! RVLoader's installer.
 use std::ops::Range;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 /// Region code a title declares in its TMD.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Region {

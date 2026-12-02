@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A Homebrew Channel app: the folder apps/<name>/.
 use std::{collections::BTreeMap, path::PathBuf};
 
