@@ -1,6 +1,6 @@
 [tools]
-cmake = "3.31.12"
-rust = { version = "1.99.0", components = "clippy,rustfmt" }
+cmake = "4.5.1"
+rust = { version = "1.100.1", components = "clippy,rustfmt" }
 # Gathers the license texts of the Rust crates the commands ship (`mise run licenses`).
 "github:EmbarkStudios/cargo-about" = "0.9.3"
 

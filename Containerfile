@@ -1,7 +1,7 @@
 # One image per command: build with `--target wiiform`, `wii-seed` or `wii-nand`,
 # or all three with `docker buildx bake`.
 # The images hold nothing but a command and the shared libraries it loads.
-FROM ghcr.io/jdx/mise:2026.11.8-debian AS builder
+FROM ghcr.io/jdx/mise:2026.12.6-debian AS builder
 
 RUN . /etc/os-release && test "$VERSION_ID" = 13 \
     && apt-get update \

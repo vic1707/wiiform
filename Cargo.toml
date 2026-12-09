@@ -5,8 +5,8 @@ resolver = "3"
 [workspace.dependencies]
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
-serde = { version = "=1.0.229", features = ["derive"] }
-serde-saphyr = "=2.1.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde-saphyr = "3.0.0"
 
 [workspace.lints.clippy]
 all = "deny"
