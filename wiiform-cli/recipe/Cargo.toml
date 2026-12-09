@@ -15,12 +15,12 @@ base64 = "0.23"
 libc = "0.2"
 hex = { version = "0.4.3", features = ["serde"] }
 clap = { workspace = true, optional = true }
-nnn = "=1.2.8"
+nnn = "1.2.8"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
-schemars = "=1.2.3"
+schemars = "1.2.3"
 semver = { version = "1.0", features = ["serde"] }
 serde.workspace = true
-serde_json = "=1.0.154"
+serde_json = "1.0.157"
 serde-saphyr.workspace = true
 sha1 = "0.11"
 sha2 = "0.11"
@@ -28,8 +28,8 @@ zip = { version = "9.6.1", default-features = false, features = ["deflate-flate2
 roxmltree = "0.21.2"
 globset = { version = "0.4.21", default-features = false }
 derive_more = { version = "2.1", default-features = false, features = ["display", "deref", "as_ref", "into", "debug"] }
-rars = { version = "=0.13.1", default-features = false }
-lzma-rust2 = { version = "=0.25.0", features = ["std"] }
+rars = { version = "0.13.3", default-features = false }
+lzma-rust2 = { version = "0.26.0", features = ["std"] }
 aes = "0.9"
 cbc = "0.2.1"
 md-5 = "0.11.0"
@@ -38,5 +38,5 @@ md-5 = "0.11.0"
 workspace = true
 
 [dev-dependencies]
-jsonschema = { version = "=0.63.1", default-features = false }
-rars = { version = "=0.13.1", default-features = false, features = ["write", "encryption"] }
+jsonschema = { version = "0.65.0", default-features = false }
+rars = { version = "0.13.3", default-features = false, features = ["write", "encryption"] }
