@@ -10,8 +10,10 @@ version = "3.1.3"
 bin = "xmake"
 
 [tools."github:xmake-io/xmake".platforms]
+# The portable bundle on Linux: 3.1.3's linux.x86_64 bundle needs glibc 2.43,
+# newer than Ubuntu 24.04's and Debian's.
 linux-arm64 = { asset_pattern = "xmake-bundle-v*.cosmocc", format = "raw" }
-linux-x64 = { asset_pattern = "xmake-bundle-v*.linux.x86_64", format = "raw" }
+linux-x64 = { asset_pattern = "xmake-bundle-v*.cosmocc", format = "raw" }
 
 [env]
 CARGO_TARGET_DIR = "{{ config_root }}/build/cargo"
