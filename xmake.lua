@@ -1,5 +1,5 @@
 set_project("wiiform")
-set_version("0.1.0")
+set_version("1.0.0")
 set_license("GPL-3.0-or-later")
 set_languages("cxx20")
 add_rules("mode.release", "mode.debug")
