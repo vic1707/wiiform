@@ -1509,16 +1509,27 @@ fn github_files_are_checked_against_their_commit() -> Result<()> {
         )
     };
     assert_eq!(read(commit, &pinned(&sha(DOL)), DOL)?[0].1, DOL);
-    let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae2";
-    let pinned = format!(
-        "boot.dol: {}",
-        file(
-            commit,
-            "loader/loader.dol",
-            &format!(", sha256: {}", sha(b"other"))
-        )
+    let wrong = |commit: &str, sha256: &str| {
+        let pinned = format!(
+            "boot.dol: {}",
+            file(commit, "loader/loader.dol", &format!(", sha256: {sha256}"))
+        );
+        message(read(commit, &pinned, DOL))
+    };
+    let unknown = sha(b"no file has this SHA-256");
+    let refusal = wrong("7a183459939653cb7bcf59ab137c2758a9f9fae2", &unknown);
+    assert!(refusal.contains("does not match its SHA-256"), "{refusal}");
+    // A file another source stored under that SHA-256 is not taken either.
+    const STORED: &[u8] = b"stored by a bundle";
+    card(&format!(
+        "{{bundles: [{{{}, to: stored.bin}}]}}",
+        inline_file(STORED)
+    ))?;
+    let refusal = wrong("7a183459939653cb7bcf59ab137c2758a9f9fae5", &sha(STORED));
+    assert!(
+        refusal.contains("is not the one the commit records"),
+        "{refusal}"
     );
-    assert!(message(read(commit, &pinned, DOL)).contains("SHA-256"));
 
     // A download that is not the commit's file is refused.
     let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae3";

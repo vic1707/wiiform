@@ -297,14 +297,27 @@ impl Source {
                 let expected = file.find()?;
                 let url = file.url()?;
                 let checked = |out: &mut Pending| -> Result<()> {
-                    let mut check = BlobCheck::new(out, expected);
+                    let mut check = BlobCheck::new(out, expected.clone());
                     download(&url, &mut check)?;
                     check.finish()?;
                     Ok(())
                 };
                 // With no SHA-256 to look the file up by, it is downloaded each time.
                 match sha256 {
-                    Some(sha256) => store(sha256, checked),
+                    Some(sha256) => match stored(sha256)? {
+                        // Another source may have stored it: it must be the commit's file too.
+                        Some(path) => {
+                            let mut check = BlobCheck::new(std::io::sink(), expected.clone());
+                            let mut copy = File::open(&path)
+                                .with_context(|| format!("cannot read {}", path.display()))?;
+                            std::io::copy(&mut copy, &mut check)?;
+                            check.finish().context(
+                                "the stored file with the recipe's SHA-256 is not the one the commit records",
+                            )?;
+                            Ok(path)
+                        }
+                        None => store(sha256, checked),
+                    },
                     None => {
                         let mut pending = Pending::create()?;
                         checked(&mut pending)?;
@@ -383,10 +396,15 @@ fn stored_name(sha256: Sha256) -> String {
     sha256.0.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// The file stored under `sha256`, if one is.
+fn stored(sha256: Sha256) -> Result<Option<PathBuf>> {
+    let target = store_directory()?.join(stored_name(sha256));
+    Ok(target.is_file().then_some(target))
+}
+
 /// Writes a file under its SHA-256 in the store, unless it is already there.
 fn store(expected: Sha256, write: impl FnOnce(&mut Pending) -> Result<()>) -> Result<PathBuf> {
-    let target = store_directory()?.join(stored_name(expected));
-    if target.is_file() {
+    if let Some(target) = stored(expected)? {
         return Ok(target);
     }
     let mut pending = Pending::create()?;
