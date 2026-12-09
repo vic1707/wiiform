@@ -33,7 +33,7 @@ jobs:
           fi
       - uses: jdx/mise-action@v5
         with:
-          version: 2026.11.4
+          version: 2026.12.6
       - name: Install Qt on Linux
         if: runner.os == 'Linux'
         run: |
