@@ -28,8 +28,10 @@ nand:
   # Titles to install, by kind. Paths are relative to this file.
   titles:
     # Channels, VC and WiiWare titles and app channels, as WADs: path, url,
-    # inline, or github: {repo, tag, asset}. sha256 is checked when given and
-    # required for a url (or a GitHub asset whose release states no digest).
+    # inline, github: {repo, tag, asset}, or github_file: {repo, commit, path}.
+    # sha256 is checked when given and required for a url (or a GitHub asset
+    # whose release states no digest). A github_file is checked against its
+    # commit, which must be a full 40-digit hash.
     channels:
       - path: wads/example-pal-channel.wad
         sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -131,9 +133,9 @@ nand:
   #   RMCE01: {files: {archive: {path: saves/mkw.zip}, title_type: game_channel}} # 00010004 titles, such as Mario Kart Wii.
 
 # Files for the SD card, published in sd/ next to nand.bin and keys.bin. Every
-# file takes one source (path, url, inline, inline_xz, or github: {repo, tag,
-# asset}), with sha256 as for WADs: optional for path, inline and inline_xz,
-# required for a url. inline_xz is the file xz-compressed then base64-encoded;
+# file takes one source (path, url, inline, inline_xz, github: {repo, tag,
+# asset}, or github_file: {repo, commit, path}), with sha256 as for WADs:
+# optional for path, inline, inline_xz and github_file, required for a url. inline_xz is the file xz-compressed then base64-encoded;
 # its sha256 is the decompressed file's.
 sd:
   apps: # Each key is the card folder apps/<key>/.
@@ -148,7 +150,10 @@ sd:
     #   folder: "*/wii/gcmm-dark" # */ is the release's versioned top folder.
     # Nintendont: # Loose files instead of an archive.
     #   files:
-    #     boot.dol: {url: "https://example.com/loader.dol", sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+    #     boot.dol: # A file of a repository at a commit; &nintendont lets other files reuse the hash.
+    #       github_file: {repo: FIX94/Nintendont, commit: &nintendont 7a183459939653cb7bcf59ab137c2758a9f9fae0, path: loader/loader.dol}
+    #     meta.xml:
+    #       github_file: {repo: FIX94/Nintendont, commit: *nintendont, path: nintendont/meta.xml}
   # bootmii: {video: ntsc, autoboot: hbc, boot_delay: 5} # Writes /bootmii/bootmii.ini; each key optional.
   # bundles: # Anything else, placed from the card's root.
   #   - github: {repo: Fledge68/WiiFlow_Lite, tag: v5.6.2, asset: wiiflow_v5.6.2.zip}

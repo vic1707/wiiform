@@ -39,6 +39,8 @@ enum Package {
     ),
     /// A prebuilt cIOS WAD attached to a tagged GitHub release.
     Github(github::Asset),
+    /// A prebuilt cIOS WAD in a GitHub repository at a commit; sha256 is optional.
+    GithubFile(github::RepoFile),
     /// A d2x release archive (installer, modules and ciosmaps.xml): the cIOS is
     /// built from it on the base IOS its map names, downloaded from NUS.
     D2x(Pinned),
@@ -99,6 +101,7 @@ impl CiosFile {
             Package::Inline(bytes) => prebuilt(Source::Inline(bytes))?,
             Package::InlineXz(bytes) => prebuilt(Source::InlineXz(bytes))?,
             Package::Github(asset) => prebuilt(Source::Github(asset))?,
+            Package::GithubFile(file) => prebuilt(Source::GithubFile(file))?,
             Package::D2x(release) => {
                 ensure!(
                     self.sha256.is_none(),

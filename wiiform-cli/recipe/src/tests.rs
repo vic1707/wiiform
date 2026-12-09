@@ -1429,6 +1429,124 @@ fn github_sources_use_the_release_digest_or_a_given_hash() -> Result<()> {
     Ok(())
 }
 
+/// The git object hash of a file, as a commit's tree records it.
+fn git_blob_sha1(bytes: &[u8]) -> String {
+    use sha1::Digest;
+    let mut digest = sha1::Sha1::new();
+    digest.update(format!("blob {}\0", bytes.len()).as_bytes());
+    digest.update(bytes);
+    hex::encode(digest.finalize())
+}
+
+#[test]
+fn github_files_are_checked_against_their_commit() -> Result<()> {
+    const DOL: &[u8] = b"loader dol";
+    const META: &[u8] = b"<app/>";
+    let listings = std::rc::Rc::new(std::cell::Cell::new(0));
+    // Each case lists its own commit: listings are kept per commit.
+    let read = |commit: &str, apps: &str, served: &'static [u8]| {
+        let (listings, commit_url) = (listings.clone(), commit.to_owned());
+        let blob = |path: &str, bytes: &[u8]| {
+            serde_json::json!({"path": path, "mode": "100644", "type": "blob",
+                "sha": git_blob_sha1(bytes), "size": bytes.len()})
+        };
+        let tree = serde_json::json!({"truncated": false, "tree": [
+            {"path": "loader", "mode": "040000", "type": "tree", "sha": "11".repeat(20)},
+            blob("loader/loader.dol", DOL),
+            blob("nintendont/meta.xml", META),
+            {"path": "link", "mode": "120000", "type": "blob", "sha": "22".repeat(20), "size": 4},
+        ]});
+        with_fetch(
+            move |url, _| {
+                let raw =
+                    format!("https://raw.githubusercontent.com/FIX94/Nintendont/{commit_url}/");
+                if url
+                    == format!(
+                        "https://api.github.com/repos/FIX94/Nintendont/git/trees/{commit_url}?recursive=1"
+                    )
+                {
+                    listings.set(listings.get() + 1);
+                    return Ok(serde_json::to_vec(&tree)?);
+                }
+                match url.strip_prefix(&raw) {
+                    Some("loader/loader.dol") => Ok(served.to_vec()),
+                    Some("nintendont/meta.xml") => Ok(META.to_vec()),
+                    _ => panic!("unexpected download of {url}"),
+                }
+            },
+            || card(&format!("{{apps: {{Nintendont: {{files: {{{apps}}}}}}}}}")),
+        )
+    };
+    let file = |commit: &str, path: &str, extra: &str| {
+        format!(
+            "{{github_file: {{repo: FIX94/Nintendont, commit: {commit}, path: {path}}}{extra}}}"
+        )
+    };
+    // One listing serves every file of a commit, which an anchor can name
+    // once, and no sha256 is needed.
+    let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae0";
+    let apps = format!(
+        "boot.dol: {}, meta.xml: {}",
+        file(&format!("&nintendont {commit}"), "loader/loader.dol", ""),
+        file("*nintendont", "nintendont/meta.xml", "")
+    );
+    let files = read(commit, &apps, DOL)?;
+    assert_eq!(
+        files,
+        [
+            ("/apps/Nintendont/boot.dol".to_owned(), DOL.to_vec()),
+            ("/apps/Nintendont/meta.xml".to_owned(), META.to_vec()),
+        ]
+    );
+    assert_eq!(listings.get(), 1);
+
+    // A given sha256 must be the file's too.
+    let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae1";
+    let pinned = |sha256: &str| {
+        format!(
+            "boot.dol: {}",
+            file(commit, "loader/loader.dol", &format!(", sha256: {sha256}"))
+        )
+    };
+    assert_eq!(read(commit, &pinned(&sha(DOL)), DOL)?[0].1, DOL);
+    let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae2";
+    let pinned = format!(
+        "boot.dol: {}",
+        file(
+            commit,
+            "loader/loader.dol",
+            &format!(", sha256: {}", sha(b"other"))
+        )
+    );
+    assert!(message(read(commit, &pinned, DOL)).contains("SHA-256"));
+
+    // A download that is not the commit's file is refused.
+    let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae3";
+    let apps = format!("boot.dol: {}", file(commit, "loader/loader.dol", ""));
+    let refusal = message(read(commit, &apps, b"tampered!!"));
+    assert!(
+        refusal.contains("does not match the file the commit records"),
+        "{refusal}"
+    );
+
+    for (path, error) in [
+        ("missing.dol", "has no file missing.dol"),
+        ("loader", "loader in the FIX94/Nintendont commit"),
+        ("link", "is a symbolic link"),
+        ("../x", "a repository path is"),
+    ] {
+        let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae4";
+        let apps = format!("boot.dol: {}", file(commit, path, ""));
+        let refusal = message(read(commit, &apps, DOL));
+        assert!(refusal.contains(error), "{path}: {refusal}");
+    }
+    // Only a full commit hash pins the file.
+    let short = format!("boot.dol: {}", file("7a18345", "loader/loader.dol", ""));
+    let refusal = message(read("7a18345", &short, DOL));
+    assert!(refusal.contains("full 40-digit hash"), "{refusal}");
+    Ok(())
+}
+
 #[test]
 fn exclusive_hacks_each_have_one_key_taking_one_value() -> Result<()> {
     // The hacks that exclude each other are not list entries: each group is a key.

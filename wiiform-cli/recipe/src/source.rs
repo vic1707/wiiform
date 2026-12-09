@@ -20,7 +20,8 @@ use crate::{
     blob::Hashed,
     device::Collisions,
     files::open_regular_file,
-    github, read_bounded,
+    github::{self, BlobCheck},
+    read_bounded,
     wad::{Sha256, download, fetch},
 };
 
@@ -87,6 +88,9 @@ pub(crate) enum Source {
     ),
     /// An asset of a tagged GitHub release.
     Github(github::Asset),
+    /// A file of a GitHub repository at a commit. The download is checked
+    /// against the file the commit records, so sha256 is optional.
+    GithubFile(github::RepoFile),
 }
 
 /// The source as the recipe names it, to say which entry an error or notice is
@@ -103,6 +107,11 @@ impl fmt::Display for Source {
                 formatter,
                 "github {} {} {}",
                 asset.repo, asset.tag, asset.asset
+            ),
+            Self::GithubFile(file) => write!(
+                formatter,
+                "github_file {} {} {}",
+                file.repo, file.commit, file.path
             ),
         }
     }
@@ -219,6 +228,20 @@ impl Source {
                     .with_context(|| format!("cannot download {}", release.url))?;
                 (bytes, release.sha256)
             }
+            // The commit vouches for the file, as a release's digest does.
+            Self::GithubFile(file) => {
+                let expected = file.find()?;
+                let url = file.url()?;
+                let bytes =
+                    fetch(&url, *bounds.end()).with_context(|| format!("cannot download {url}"))?;
+                let mut check = BlobCheck::new(std::io::sink(), expected);
+                check.write_all(&bytes)?;
+                check
+                    .finish()
+                    .with_context(|| format!("cannot download {url}"))?;
+                let sha256 = Sha256::of(&bytes);
+                (bytes, Some(sha256))
+            }
         };
         ensure!(
             bounds.contains(&bytes.len()),
@@ -270,6 +293,26 @@ impl Source {
                 store(expected, |out| download(&release.url, out))
                     .with_context(|| format!("cannot download {}", release.url))
             }
+            Self::GithubFile(file) => {
+                let expected = file.find()?;
+                let url = file.url()?;
+                let checked = |out: &mut Pending| -> Result<()> {
+                    let mut check = BlobCheck::new(out, expected);
+                    download(&url, &mut check)?;
+                    check.finish()?;
+                    Ok(())
+                };
+                // With no SHA-256 to look the file up by, it is downloaded each time.
+                match sha256 {
+                    Some(sha256) => store(sha256, checked),
+                    None => {
+                        let mut pending = Pending::create()?;
+                        checked(&mut pending)?;
+                        pending.finish(None)
+                    }
+                }
+                .with_context(|| format!("cannot download {url}"))
+            }
         }
     }
 }
@@ -304,7 +347,7 @@ fn expected_sha256(
         (Some(given), Some(published)) => {
             ensure!(
                 given == published,
-                "the recipe's SHA-256 differs from the one the release states"
+                "the recipe's SHA-256 differs from the file GitHub publishes"
             );
             Ok(Some(given))
         }

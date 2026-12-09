@@ -65,13 +65,33 @@ regenerate the schema from the Rust recipe model; the tests fail when it is stal
 one source: `path` for a local file (relative to the recipe), `url` for an
 HTTPS download, `inline` for the file as base64 text, `inline_xz` for the
 file xz-compressed then base64 (`xz -c FILE | base64`; its `sha256` is the
-decompressed file's), or `github: {repo, tag, asset}` for a release asset.
+decompressed file's), `github: {repo, tag, asset}` for a release asset, or
+`github_file: {repo, commit, path}` for a file of a repository at a commit.
 `sha256`, the SHA-256 of the exact file, is checked whenever it is given.
 It is required for a `url`, and for a `github` asset whose release states no
 digest (GitHub records one for assets uploaded since June 2025; a given
 `sha256` must agree with it). A `path`, `inline` or `inline_xz` file needs none: the recipe
 already names or holds those bytes. The schema flags a `url` without `sha256`;
 a `github` asset's digest is only known once its release is looked up.
+A `github_file` needs no `sha256` either: wiiform lists the commit's files
+through the GitHub API (one request per commit) and checks the download
+against the git hash the commit records for the file, so a given `sha256` must
+match that file too. `commit` is the full 40-digit hash, since a branch or tag
+could move, and `path` is the file's path in the repository. Several files of
+one commit can share the hash through a YAML anchor, which keeps a version bot
+updating it in one place:
+
+```yaml
+Nintendont:
+  files:
+    boot.dol:
+      github_file: { repo: FIX94/Nintendont, commit: &nintendont 7a183459939653cb7bcf59ab137c2758a9f9fae0, path: loader/loader.dol }
+    meta.xml:
+      github_file: { repo: FIX94/Nintendont, commit: *nintendont, path: nintendont/meta.xml }
+```
+
+Without `sha256` there is nothing to look a stored copy up by, so the file is
+downloaded on every build; give `sha256` to keep it in `WIIFORM_CACHE`.
 Where the recipe reads one file into memory (Priiloader's `file.dol`, the
 `rvloader` and `d2x` releases, saves and `.gci` files), `member` takes that
 file out of the archive (zip or RAR) the source names, by its path as the

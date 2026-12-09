@@ -131,6 +131,18 @@
           ]
         },
         {
+          "description": "An archive in a GitHub repository at a commit; sha256 is optional.",
+          "type": "object",
+          "properties": {
+            "github_file": {
+              "$ref": "#/$defs/GithubFile"
+            }
+          },
+          "required": [
+            "github_file"
+          ]
+        },
+        {
           "description": "Loose files instead of an archive, by path inside the app folder.",
           "type": "object",
           "properties": {
@@ -349,6 +361,18 @@
               "required": [
                 "github"
               ]
+            },
+            {
+              "description": "A file of a GitHub repository at a commit. The download is checked\nagainst the file the commit records, so sha256 is optional.",
+              "type": "object",
+              "properties": {
+                "github_file": {
+                  "$ref": "#/$defs/GithubFile"
+                }
+              },
+              "required": [
+                "github_file"
+              ]
             }
           ]
         },
@@ -497,6 +521,18 @@
           "required": [
             "github"
           ]
+        },
+        {
+          "description": "A file of a GitHub repository at a commit. The download is checked\nagainst the file the commit records, so sha256 is optional.",
+          "type": "object",
+          "properties": {
+            "github_file": {
+              "$ref": "#/$defs/GithubFile"
+            }
+          },
+          "required": [
+            "github_file"
+          ]
         }
       ],
       "then": {
@@ -594,6 +630,18 @@
           ]
         },
         {
+          "description": "A prebuilt cIOS WAD in a GitHub repository at a commit; sha256 is optional.",
+          "type": "object",
+          "properties": {
+            "github_file": {
+              "$ref": "#/$defs/GithubFile"
+            }
+          },
+          "required": [
+            "github_file"
+          ]
+        },
+        {
           "description": "A d2x release archive (installer, modules and ciosmaps.xml): the cIOS is\nbuilt from it on the base IOS its map names, downloaded from NUS.",
           "type": "object",
           "properties": {
@@ -615,6 +663,11 @@
         ]
       },
       "unevaluatedProperties": false
+    },
+    "Commit": {
+      "description": "A commit's full hash.",
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{40}$"
     },
     "CountryCode": {
       "description": "Supported ISO alpha-2 country code and its Wii SYSCONF byte.",
@@ -783,6 +836,30 @@
         "repo",
         "tag",
         "asset"
+      ]
+    },
+    "GithubFile": {
+      "description": "A file of a GitHub repository at a commit.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The commit, as its full 40-digit hash: a branch or tag could move.",
+          "$ref": "#/$defs/Commit"
+        },
+        "path": {
+          "description": "The file's path in the repository, such as loader/loader.dol.",
+          "type": "string"
+        },
+        "repo": {
+          "description": "Repository as owner/name, such as FIX94/Nintendont.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "commit",
+        "path"
       ]
     },
     "Hack": {
@@ -1060,6 +1137,18 @@
           },
           "required": [
             "github"
+          ]
+        },
+        {
+          "description": "A file of a GitHub repository at a commit. The download is checked\nagainst the file the commit records, so sha256 is optional.",
+          "type": "object",
+          "properties": {
+            "github_file": {
+              "$ref": "#/$defs/GithubFile"
+            }
+          },
+          "required": [
+            "github_file"
           ]
         }
       ],
@@ -1690,6 +1779,18 @@
           },
           "required": [
             "github"
+          ]
+        },
+        {
+          "description": "A file of a GitHub repository at a commit. The download is checked\nagainst the file the commit records, so sha256 is optional.",
+          "type": "object",
+          "properties": {
+            "github_file": {
+              "$ref": "#/$defs/GithubFile"
+            }
+          },
+          "required": [
+            "github_file"
           ]
         }
       ],
@@ -2699,6 +2800,18 @@
           },
           "required": [
             "github"
+          ]
+        },
+        {
+          "description": "A file of a GitHub repository at a commit. The download is checked\nagainst the file the commit records, so sha256 is optional.",
+          "type": "object",
+          "properties": {
+            "github_file": {
+              "$ref": "#/$defs/GithubFile"
+            }
+          },
+          "required": [
+            "github_file"
           ]
         }
       ],

@@ -36,6 +36,8 @@ enum Content {
     ),
     /// An archive attached to a tagged GitHub release.
     Github(github::Asset),
+    /// An archive in a GitHub repository at a commit; sha256 is optional.
+    GithubFile(github::RepoFile),
     /// Loose files instead of an archive, by path inside the app folder.
     Files(BTreeMap<String, LooseFile>),
 }
@@ -98,6 +100,7 @@ impl App {
             Content::Inline(bytes) => Source::Inline(bytes),
             Content::InlineXz(bytes) => Source::InlineXz(bytes),
             Content::Github(asset) => Source::Github(asset),
+            Content::GithubFile(file) => Source::GithubFile(file),
         };
         let archive = source.stage(self.sha256)?;
         let files = archive::members(&archive)?;
