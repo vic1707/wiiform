@@ -31,7 +31,9 @@ nand:
     # inline, github: {repo, tag, asset}, or github_file: {repo, commit, path}.
     # sha256 is checked when given and required for a url (or a GitHub asset
     # whose release states no digest). A github_file is checked against its
-    # commit, which must be a full 40-digit hash.
+    # commit, which must be a full 40-digit hash; an optional branch must hold it:
+    # - github_file: {repo: wiidev/usbloadergx, branch: updates, commit: 0eb2244f711e6ab5eab78518ba236306c362c753, path: "USBLoaderGX_forwarder[UNEO]_Wii.wad"}
+    #   allow_unsigned: true
     channels:
       - path: wads/example-pal-channel.wad
         sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

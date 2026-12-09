@@ -77,7 +77,11 @@ A `github_file` needs no `sha256` either: wiiform lists the commit's files
 through the GitHub API (one request per commit) and checks the download
 against the git hash the commit records for the file, so a given `sha256` must
 match that file too. `commit` is the full 40-digit hash, since a branch or tag
-could move, and `path` is the file's path in the repository. Several files of
+could move. `path` is the file's path as the repository lists it, brackets and
+spaces included (wiiform URL-encodes it; quote it in YAML when it holds
+brackets). The optional `branch` names the branch the commit must be on, any
+branch, such as `updates`: one more request checks that the branch is the
+commit or has moved past it, and the file still comes from the commit. Several files of
 one commit can share the hash through a YAML anchor, which keeps a version bot
 updating it in one place:
 

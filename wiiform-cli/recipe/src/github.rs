@@ -2,7 +2,7 @@
 //! Assets of tagged GitHub releases, and files of repositories at a commit.
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     io::{self, Write},
     rc::Rc,
@@ -108,8 +108,12 @@ pub(crate) struct RepoFile {
     pub repo: String,
     /// The commit, as its full 40-digit hash: a branch or tag could move.
     pub commit: Commit,
-    /// The file's path in the repository, such as loader/loader.dol.
+    /// The file's path in the repository, as the repository lists it, such as
+    /// loader/loader.dol: wiiform URL-encodes it.
     pub path: String,
+    /// The branch the commit must be on, such as master. Checked with one more
+    /// request per commit; the file still comes from the commit.
+    pub branch: Option<String>,
 }
 
 /// A commit's full hash.
@@ -169,9 +173,38 @@ struct TreeListing {
     entry: TreeEntry,
 }
 
+#[derive(Deserialize)]
+struct Comparison {
+    status: String,
+}
+
 thread_local! {
     /// The trees already listed, so a commit's files cost one request.
     static TREES: RefCell<BTreeMap<(String, Commit), Rc<Tree>>> = RefCell::default();
+    /// The commits already found on a branch, as (repository, commit, branch).
+    static ON_BRANCH: RefCell<BTreeSet<(String, Commit, String)>> = RefCell::default();
+}
+
+/// Largest comparison read: one commit is asked for, but changed files are listed too.
+const COMPARISON_BYTES: usize = 16 * 1024 * 1024;
+
+/// Whether `name` can be a file, folder or branch name part: git refuses empty
+/// parts, `.` and `..` lead elsewhere, and control characters have no place.
+fn name_part(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.chars().any(char::is_control)
+}
+
+/// `text` for a URL path: '/' kept, and every byte but letters, digits, '-',
+/// '.', '_' and '~' percent-encoded.
+fn url_path(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
 }
 
 /// Largest tree listing read: GitHub stops listing at 7 MB.
@@ -188,13 +221,21 @@ impl RepoFile {
             self.repo
         );
         ensure!(
-            self.path.split('/').all(plain),
-            "a repository path is folder and file names of letters, digits, '.', '_', '+' and '-', joined by '/': {}",
+            self.path.split('/').all(name_part),
+            "a repository path is folder and file names joined by '/': {}",
             self.path
         );
+        if let Some(branch) = &self.branch {
+            ensure!(
+                branch.split('/').all(name_part) && !branch.contains(char::is_whitespace),
+                "unsupported branch name: {branch}"
+            );
+        }
         Ok(format!(
             "https://raw.githubusercontent.com/{}/{}/{}",
-            self.repo, self.commit, self.path
+            self.repo,
+            self.commit,
+            url_path(&self.path)
         ))
     }
 
@@ -203,8 +244,13 @@ impl RepoFile {
         self.url()?;
         let tree = self.tree()?;
         let entry = (tree.get(&self.path)).with_context(|| {
+            let hint = if self.path.contains('%') {
+                ": give the path as the repository lists it, not URL-encoded"
+            } else {
+                ""
+            };
             format!(
-                "the {} commit {} has no file {}",
+                "the {} commit {} has no file {}{hint}",
                 self.repo, self.commit, self.path
             )
         })?;
@@ -223,10 +269,37 @@ impl RepoFile {
                 self.commit
             );
         }
+        if let Some(branch) = &self.branch {
+            self.check_branch(branch)?;
+        }
         Ok(GitBlob {
             sha1: entry.sha,
             size: entry.size.context("GitHub lists no size for the file")?,
         })
+    }
+
+    /// Refuses a commit that is not on `branch`, as GitHub compares them.
+    fn check_branch(&self, branch: &str) -> Result<()> {
+        let key = (self.repo.clone(), self.commit, branch.to_owned());
+        if ON_BRANCH.with_borrow(|known| known.contains(&key)) {
+            return Ok(());
+        }
+        let (repo, commit) = (&self.repo, self.commit);
+        let url = format!(
+            "https://api.github.com/repos/{repo}/compare/{}...{commit}?per_page=1",
+            url_path(branch)
+        );
+        let comparison = fetch(&url, COMPARISON_BYTES)
+            .with_context(|| format!("cannot compare the {repo} branch {branch} with {commit}"))?;
+        let comparison: Comparison = serde_json::from_slice(&comparison)
+            .with_context(|| format!("invalid comparison of the {repo} branch {branch}"))?;
+        // The commit is on the branch when the branch is it or has moved past it.
+        ensure!(
+            matches!(comparison.status.as_str(), "identical" | "behind"),
+            "the {repo} commit {commit} is not on the branch {branch}"
+        );
+        ON_BRANCH.with_borrow_mut(|known| known.insert(key));
+        Ok(())
     }
 
     fn tree(&self) -> Result<Rc<Tree>> {

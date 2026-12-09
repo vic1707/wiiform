@@ -842,12 +842,19 @@
       "description": "A file of a GitHub repository at a commit.",
       "type": "object",
       "properties": {
+        "branch": {
+          "description": "The branch the commit must be on, such as master. Checked with one more\nrequest per commit; the file still comes from the commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "commit": {
           "description": "The commit, as its full 40-digit hash: a branch or tag could move.",
           "$ref": "#/$defs/Commit"
         },
         "path": {
-          "description": "The file's path in the repository, such as loader/loader.dol.",
+          "description": "The file's path in the repository, as the repository lists it, such as\nloader/loader.dol: wiiform URL-encodes it.",
           "type": "string"
         },
         "repo": {

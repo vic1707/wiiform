@@ -1534,6 +1534,7 @@ fn github_files_are_checked_against_their_commit() -> Result<()> {
         ("loader", "loader in the FIX94/Nintendont commit"),
         ("link", "is a symbolic link"),
         ("../x", "a repository path is"),
+        ("a//b", "a repository path is"),
     ] {
         let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae4";
         let apps = format!("boot.dol: {}", file(commit, path, ""));
@@ -1544,6 +1545,67 @@ fn github_files_are_checked_against_their_commit() -> Result<()> {
     let short = format!("boot.dol: {}", file("7a18345", "loader/loader.dol", ""));
     let refusal = message(read("7a18345", &short, DOL));
     assert!(refusal.contains("full 40-digit hash"), "{refusal}");
+    Ok(())
+}
+
+#[test]
+fn github_files_take_the_repository_path_and_can_name_their_branch() -> Result<()> {
+    const DOL: &[u8] = b"forwarder";
+    const COMMIT: &str = "0eb2244f711e6ab5eab78518ba236306c362c753";
+    // The status GitHub gives when comparing each branch with the commit.
+    let read = |entry: &str| {
+        let tree = serde_json::json!({"truncated": false, "tree": [
+            {"path": "USBLoaderGX_forwarder[UNEO]_Wii.dol", "mode": "100644", "type": "blob",
+             "sha": git_blob_sha1(DOL), "size": DOL.len()},
+        ]});
+        with_fetch(
+            move |url, _| {
+                let api = "https://api.github.com/repos/wiidev/usbloadergx/";
+                let compared =
+                    |status: &str| Ok(serde_json::to_vec(&serde_json::json!({"status": status}))?);
+                match url.strip_prefix(api) {
+                    Some(rest) if rest.starts_with("git/trees/") => Ok(serde_json::to_vec(&tree)?),
+                    Some(rest) if rest.starts_with("compare/updates...") => compared("identical"),
+                    Some(rest) if rest.starts_with("compare/feature/old...") => compared("behind"),
+                    Some(rest) if rest.starts_with("compare/enhanced...") => compared("diverged"),
+                    _ if url
+                        == format!(
+                            "https://raw.githubusercontent.com/wiidev/usbloadergx/{COMMIT}/USBLoaderGX_forwarder%5BUNEO%5D_Wii.dol"
+                        ) =>
+                    {
+                        Ok(DOL.to_vec())
+                    }
+                    _ => panic!("unexpected download of {url}"),
+                }
+            },
+            || {
+                card(&format!(
+                    "{{apps: {{forwarder: {{files: {{boot.dol: {{github_file: {entry}}}}}}}}}}}"
+                ))
+            },
+        )
+    };
+    let entry = |path: &str, branch: &str| {
+        format!("{{repo: wiidev/usbloadergx, commit: {COMMIT}, path: \"{path}\"{branch}}}")
+    };
+    // Brackets are part of the name: the URL is encoded for it.
+    let path = "USBLoaderGX_forwarder[UNEO]_Wii.dol";
+    assert_eq!(read(&entry(path, ""))?[0].1, DOL);
+    let encoded = message(read(&entry("USBLoaderGX_forwarder%5BUNEO%5D_Wii.dol", "")));
+    assert!(encoded.contains("not URL-encoded"), "{encoded}");
+
+    // A branch the commit is on, or that moved past it, is accepted.
+    for branch in ["updates", "feature/old"] {
+        let files = read(&entry(path, &format!(", branch: {branch}")))?;
+        assert_eq!(files[0].1, DOL, "{branch}");
+    }
+    let elsewhere = message(read(&entry(path, ", branch: enhanced")));
+    assert!(
+        elsewhere.contains("is not on the branch enhanced"),
+        "{elsewhere}"
+    );
+    let odd = message(read(&entry(path, ", branch: \"a b\"")));
+    assert!(odd.contains("unsupported branch name"), "{odd}");
     Ok(())
 }
 
