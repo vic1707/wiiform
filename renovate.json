@@ -1,7 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    "group:allNonMajor"
   ],
   "lockFileMaintenance": {
     "enabled": true
@@ -35,10 +36,13 @@
   ],
   "packageRules": [
     {
-      "description": "One PR for the mise CLI that mise-action installs in CI and the mise image the containers build from",
+      "description": "One PR for a major bump of the mise CLI that mise-action installs in CI and the mise image the containers build from; their other bumps join the non-major PR",
       "matchDepNames": [
         "jdx/mise",
         "ghcr.io/jdx/mise"
+      ],
+      "matchUpdateTypes": [
+        "major"
       ],
       "groupName": "mise"
     },
