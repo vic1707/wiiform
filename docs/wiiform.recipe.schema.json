@@ -1014,8 +1014,8 @@
           "$ref": "#/$defs/RepoName"
         },
         "tag": {
-          "description": "The release's exact tag, such as 1.12.3.",
-          "$ref": "#/$defs/Tag"
+          "description": "The release's exact tag, such as 1.12.3, or `latest`, or a version\nrange such as ^1.12, which the lock pins.",
+          "$ref": "#/$defs/TagRequest"
         }
       },
       "additionalProperties": false,
@@ -3631,17 +3631,10 @@
         }
       ]
     },
-    "Tag": {
-      "description": "The release's exact tag, such as v6.5.6: letters, digits, `.`, `_`, `+`\nand `-`, so it goes into a URL as is. Floating tags wait for the lockfile.",
+    "TagRequest": {
+      "description": "The release a recipe asks for: an exact tag, `latest` (the release\nGitHub marks as latest), or a version range such as `^1.12`. The lock\nrecords the tag `latest` or a range resolved to.",
       "type": "string",
-      "not": {
-        "enum": [
-          ".",
-          "..",
-          "latest"
-        ]
-      },
-      "pattern": "^[A-Za-z0-9._+-]+$"
+      "pattern": "^(latest|[A-Za-z0-9._+-]+|[A-Za-z0-9.^~<>=*+-]+( *, *[A-Za-z0-9.^~<>=*+-]+)*)$"
     },
     "Target": {
       "description": "The slot a cIOS fills, its base IOS, revision and replacement policy.",

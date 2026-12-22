@@ -995,6 +995,7 @@ fn built(recipe: &Recipe, key: &str) -> Result<Built> {
         cache: &cache,
         network: parmentier_core::Network::Offline,
         observer: &parmentier_core::Quiet,
+        lock: None,
     };
     parmentier_core::build(&devices, &out, &options)?;
     let mut files = Vec::new();

@@ -392,6 +392,7 @@ fn build_devices(recipe: &Recipe, directory: &Path, cache: &Cache, bundle: &Path
         cache: &store,
         network: parmentier_core::Network::Online(&transport),
         observer: &Printer::default(),
+        lock: None,
     };
     parmentier_core::build(&devices, bundle, &options)
         .context("cannot build the card and the drive")?;
