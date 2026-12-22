@@ -334,11 +334,29 @@ fn build_with(
 }
 
 /// Prints what parmentier reports while it builds the card and the drive.
-struct Printer;
+#[derive(Default)]
+struct Printer {
+    /// The download reports since the last `still receiving` line.
+    ticks: std::sync::atomic::AtomicU32,
+}
+
+/// How many download reports, about one a second, pass between two
+/// `still receiving` lines.
+const QUIET_TICKS: u32 = 10;
 
 impl parmentier_core::Observer for Printer {
     fn progress(&self, message: &str) {
         eprintln!("{message}");
+    }
+
+    fn downloads(&self, downloads: &[parmentier_core::Download]) {
+        use std::sync::atomic::Ordering;
+        if downloads.is_empty() || self.ticks.fetch_add(1, Ordering::Relaxed) + 1 < QUIET_TICKS {
+            return;
+        }
+        self.ticks.store(0, Ordering::Relaxed);
+        let line: Vec<String> = downloads.iter().map(ToString::to_string).collect();
+        eprintln!("still receiving {}", line.join(" · "));
     }
 
     fn notice(&self, message: &str) {
@@ -373,7 +391,7 @@ fn build_devices(recipe: &Recipe, directory: &Path, cache: &Cache, bundle: &Path
         target: None,
         cache: &store,
         network: parmentier_core::Network::Online(&transport),
-        observer: &Printer,
+        observer: &Printer::default(),
     };
     parmentier_core::build(&devices, bundle, &options)
         .context("cannot build the card and the drive")?;
