@@ -13,13 +13,108 @@
 use std::{collections::BTreeMap, fmt};
 
 use anyhow::{Context, Result, ensure};
+use parmentier_core::{
+    generator::{Derive, Derived, Generator},
+    plan::{PackagePlan, PlanCx},
+    recipe::path::{DirPath, FilePath},
+    tree::Tree,
+};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_json::json;
 
-use self::saves::RvloaderSaves;
-use super::CardPath;
+use self::saves::{Input, RvloaderSaves};
+use super::{failed, name};
 
 mod saves;
+
+/// The `rvloader` key.
+#[derive(Clone, Copy, Debug)]
+pub struct Rvloader;
+
+impl Generator for Rvloader {
+    const KEY: &'static str = "rvloader";
+    type Settings = RvloaderSettings;
+
+    fn plan(
+        settings: &RvloaderSettings,
+        cx: &mut PlanCx<'_>,
+    ) -> parmentier_core::Result<Vec<PackagePlan>> {
+        let configs = settings
+            .files()
+            .map_err(|error| failed(format!("{error:#}")))?;
+        let (sources, inputs) = match &settings.saves {
+            Some(saves) => saves
+                .inputs()
+                .map_err(|error| failed(format!("{error:#}")))?,
+            None => (Vec::new(), Vec::new()),
+        };
+        let theme = settings
+            .theme_folder()
+            .map_err(|error| failed(format!("{error:#}")))?;
+        let files = RvloaderFiles {
+            configs,
+            inputs,
+            theme,
+        };
+        Ok(vec![cx.derived(&name("rvloader")?, &sources, files)?])
+    }
+}
+
+/// RVLoader's configs, its saves made from their files, and the theme folder
+/// the config names.
+#[derive(Debug)]
+struct RvloaderFiles {
+    configs: Vec<(FilePath, Vec<u8>)>,
+    inputs: Vec<Input>,
+    theme: Option<DirPath>,
+}
+
+impl Derive for RvloaderFiles {
+    fn derive(&self, inputs: &[Vec<u8>]) -> Result<Derived, String> {
+        let (saves, folders) =
+            saves::files(&self.inputs, inputs).map_err(|error| format!("{error:#}"))?;
+        let mut files = self.configs.clone();
+        files.extend(saves);
+        Ok(Derived { files, folders })
+    }
+
+    /// A setting that names a folder, the theme, needs the folder's files.
+    fn check(&self, tree: &Tree) -> Result<(), String> {
+        let Some(theme) = &self.theme else {
+            return Ok(());
+        };
+        let profile = tree.profile();
+        let prefix = format!("{}/", profile.fold(theme));
+        let holds_files = tree
+            .files()
+            .any(|node| profile.fold(&node.path).starts_with(&prefix));
+        match holds_files {
+            true => Ok(()),
+            false => Err(format!(
+                "{theme} holds no files, but the config names it: add its files with packages"
+            )),
+        }
+    }
+
+    fn describe(&self) -> serde_json::Value {
+        let configs: BTreeMap<String, String> = self
+            .configs
+            .iter()
+            .map(|(path, bytes)| {
+                (
+                    path.to_string(),
+                    String::from_utf8_lossy(bytes).into_owned(),
+                )
+            })
+            .collect();
+        json!({
+            "rvloader": configs,
+            "saves": saves::describe(&self.inputs),
+            "theme": self.theme.as_ref().map(ToString::to_string),
+        })
+    }
+}
 
 /// A game's ID, as RVLoader names the game's config file: the code in the game's
 /// title, four to six upper-case letters or digits.
@@ -413,7 +508,7 @@ fn file_text(lines: &[String]) -> Vec<u8> {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(transform = settings_rules)]
-pub(super) struct RvloaderSettings {
+pub struct RvloaderSettings {
     /// RVLoader's own settings, written to /rvloader/config.cfg.
     #[serde(default)]
     config: Option<RvloaderConfig>,
@@ -438,7 +533,7 @@ fn settings_rules(schema: &mut schemars::Schema) {
 
 impl RvloaderSettings {
     /// The files the settings write: the config, then one file per game.
-    pub(super) fn files(&self) -> Result<Vec<(CardPath, Vec<u8>)>> {
+    fn files(&self) -> Result<Vec<(FilePath, Vec<u8>)>> {
         ensure!(
             self.config.is_some() || self.games.is_some() || self.saves.is_some(),
             "rvloader sets none of config, games and saves"
@@ -447,7 +542,7 @@ impl RvloaderSettings {
         if let Some(config) = &self.config {
             let lines = config.lines();
             ensure!(!lines.is_empty(), "rvloader config sets no key");
-            let path = CardPath::try_from("/rvloader/config.cfg".to_owned())?;
+            let path = file_path("/rvloader/config.cfg".to_owned())?;
             files.push((path, file_text(&lines)));
         }
         if let Some(games) = &self.games {
@@ -461,32 +556,28 @@ impl RvloaderSettings {
                     .iter()
                     .map(|(key, value)| format!("{key} = {value}"))
                     .collect();
-                let path = CardPath::try_from(format!("/rvloader/configs/{id}.cfg"))?;
+                let path = file_path(format!("/rvloader/configs/{id}.cfg"))?;
                 files.push((path, file_text(&lines)));
             }
-        }
-        if let Some(saves) = &self.saves {
-            files.extend(saves.files()?);
         }
         Ok(files)
     }
 
-    /// The folders RVLoader's saves need on the drive, even empty.
-    pub(super) fn made_folders(&self) -> Result<Vec<CardPath>> {
-        self.saves
-            .as_ref()
-            .map_or(Ok(Vec::new()), RvloaderSaves::folders)
-    }
-
-    /// The folder the config's theme needs on the drive, if it names one.
-    pub(super) fn named_folders(&self) -> Result<Vec<CardPath>> {
+    /// The folder of the theme the config names, if it names one.
+    fn theme_folder(&self) -> Result<Option<DirPath>> {
         let theme = self
             .config
             .as_ref()
             .and_then(|config| config.theme.as_ref());
-        Ok(match theme {
-            Some(theme) => vec![CardPath::try_from(format!("/rvloader/themes/{theme}"))?],
-            None => Vec::new(),
-        })
+        theme
+            .map(|theme| {
+                DirPath::try_from(format!("/rvloader/themes/{theme}/"))
+                    .map_err(|error| anyhow::anyhow!("{error}"))
+            })
+            .transpose()
     }
+}
+
+fn file_path(text: String) -> Result<FilePath> {
+    FilePath::try_from(text).map_err(|error| anyhow::anyhow!("{error}"))
 }

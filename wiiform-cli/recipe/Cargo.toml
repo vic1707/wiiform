@@ -16,6 +16,7 @@ libc = "0.2"
 hex = { version = "0.4.3", features = ["serde"] }
 clap = { workspace = true, optional = true }
 nnn = "1.2.8"
+parmentier-core = { path = "../../../parmentier/crates/parmentier-core" }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 schemars = "1.2.3"
 semver = { version = "1.0", features = ["serde"] }
@@ -38,5 +39,6 @@ md-5 = "0.11.0"
 workspace = true
 
 [dev-dependencies]
+tempfile = "3"
 jsonschema = { version = "0.65.0", default-features = false }
 rars = { version = "0.13.3", default-features = false, features = ["write", "encryption"] }

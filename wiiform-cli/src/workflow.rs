@@ -17,7 +17,7 @@ use crate::{
     native::{self, InstalledWad, Nand, StockIdentity},
     priiloader_payload,
     recipe::{
-        Blob, Collisions, Device, Menu, Priiloader, Recipe, Region, Rvloader, Sd, TitleId, Usb,
+        Menu, Priiloader, Recipe, Region, Rvloader, TitleId,
         nand::{titles::cios, wifi::Wifi, wiimotes::Wiimotes},
     },
     seed::{self, StockSeed},
@@ -48,8 +48,6 @@ pub struct BuildOptions {
     pub cache: Cache,
     pub boot_policy: BootPolicy,
     pub menu: Option<Menu>,
-    /// What happens when two device entries write the same path.
-    pub collisions: Collisions,
 }
 
 impl Cache {
@@ -190,19 +188,6 @@ fn build_with(
         );
     }
 
-    // Downloaded device files wait in the cache when there is one, so the next
-    // build reuses them; otherwise in a directory removed when this build ends.
-    let (store, _scratch) = match &options.cache {
-        Cache::Directory { path, .. } => (path.join("files"), None),
-        Cache::Memory => {
-            let directory = Builder::new()
-                .prefix(".wiiform-downloads-")
-                .tempdir_in(output_parent(&options.output)?)
-                .context("cannot create a download directory next to the output")?;
-            (directory.path().to_owned(), Some(directory))
-        }
-    };
-
     // Reading the recipe loads and checks every WAD it names, before the long stock build.
     ensure!(
         !(options.seed.is_stdin() && options.recipe.is_stdin()),
@@ -213,7 +198,7 @@ fn build_with(
         let seed = Path::new(options.seed.filename());
         ensure!(seed.exists(), "cannot find seed {}", seed.display());
     }
-    let mut recipe = {
+    let (mut recipe, directory) = {
         let directory = match options.recipe.is_stdin() {
             true => Path::new(""),
             false => Path::new(options.recipe.filename())
@@ -224,12 +209,8 @@ fn build_with(
             true => std::env::current_dir()?,
             false => directory.canonicalize()?,
         };
-        Recipe::read(
-            open(&options.recipe)?,
-            &directory,
-            &store,
-            options.collisions,
-        )?
+        let recipe = Recipe::read(open(&options.recipe)?, &directory)?;
+        (recipe, directory)
     };
     if let Some(menu) = options.menu {
         recipe.nand.menu = menu;
@@ -238,9 +219,15 @@ fn build_with(
     for defaulted in &recipe.defaulted {
         eprintln!("info: {} defaults to {}", defaulted.key, defaulted.value);
     }
-    for notice in recipe.collision_notices() {
-        eprintln!("warning: {notice}");
-    }
+    // The card's and the drive's files come first: a missing file or a wrong
+    // hash stops the build before the long stock build.
+    let staging = Builder::new()
+        .prefix(".wiiform-")
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in(output_parent(&options.output)?)
+        .context("cannot create a staging directory next to the output")?;
+    let bundle = staging.path().join("bundle");
+    build_devices(&recipe, &directory, &options.cache, &bundle)?;
     let (mut nand, identity, bootmii, network) = create_stock(&recipe)?;
 
     let removals: Vec<TitleId> = (recipe.nand.remove.iter())
@@ -343,12 +330,65 @@ fn build_with(
 
     nand.verify_generated_nand(&identity)
         .context("cannot verify generated NAND")?;
-    publish_bundle(
-        &nand,
-        recipe.sd.as_ref(),
-        recipe.usb.as_ref(),
-        &options.output,
-    )
+    publish_bundle(&nand, &bundle, &options.output)
+}
+
+/// Prints what parmentier reports while it builds the card and the drive.
+struct Printer;
+
+impl parmentier_core::Observer for Printer {
+    fn progress(&self, message: &str) {
+        eprintln!("{message}");
+    }
+
+    fn notice(&self, message: &str) {
+        eprintln!("warning: {message}");
+    }
+
+    fn info(&self, message: &str) {
+        eprintln!("info: {message}");
+    }
+}
+
+/// Builds the recipe's `sd` and `usb` into `bundle`, as sd/ and usb/, with
+/// parmentier. Its downloads stay in the cache's parmentier/ when there is a
+/// cache. Without `sd` or `usb`, `bundle` is just made.
+fn build_devices(recipe: &Recipe, directory: &Path, cache: &Cache, bundle: &Path) -> Result<()> {
+    let Some(devices) = recipe.devices()? else {
+        fs::create_dir(bundle).context("cannot create the staging bundle")?;
+        return Ok(());
+    };
+    let store = match cache {
+        Cache::Directory { path, .. } => parmentier_core::Cache::open(path.join("parmentier"))?,
+        Cache::Memory => parmentier_core::Cache::temporary()?,
+    };
+    let transport = parmentier_core::Transport {
+        github_token: std::env::var("GITHUB_TOKEN")
+            .ok()
+            .filter(|token| !token.is_empty()),
+        ..parmentier_core::Transport::default()
+    };
+    let options = parmentier_core::Options {
+        base: directory,
+        target: None,
+        cache: &store,
+        network: parmentier_core::Network::Online(&transport),
+        observer: &Printer,
+    };
+    parmentier_core::build(&devices, bundle, &options)
+        .context("cannot build the card and the drive")?;
+    fs::set_permissions(bundle, fs::Permissions::from_mode(0o700))?;
+    // The card's root also holds the NAND and its keys.
+    if let Ok(entries) = fs::read_dir(bundle.join("sd")) {
+        for entry in entries {
+            let name = entry?.file_name().to_string_lossy().to_lowercase();
+            ensure!(
+                name != "nand.bin" && name != "keys.bin",
+                "sd: /{name} is where wiiform puts the NAND and its keys"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Installs and configures Priiloader with its boot file, if it has one, and
@@ -480,65 +520,17 @@ pub fn publish_edit(nand: &Nand, output: &Path) -> Result<()> {
     publish(&candidate, output).context("cannot publish edited NAND")
 }
 
-/// Publishes sd/, the SD card's root (the NAND and its keys for BootMii, and
-/// the recipe's `sd` files), and usb/ when the recipe has `usb`.
-fn publish_bundle(
-    nand: &Nand,
-    sd: Option<&Device<Sd>>,
-    usb: Option<&Device<Usb>>,
-    output: &Path,
-) -> Result<()> {
-    let staging = Builder::new()
-        .prefix(".wiiform-")
-        .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir_in(output_parent(output)?)
-        .context("cannot create a staging directory next to the output")?;
-    let bundle = staging.path().join("bundle");
-    fs::create_dir(&bundle).context("cannot create the staging bundle")?;
-    fs::set_permissions(&bundle, fs::Permissions::from_mode(0o700))?;
+/// Publishes the bundle: sd/, the SD card's root (the NAND and its keys for
+/// BootMii, and the recipe's `sd` files), and usb/ when the recipe has `usb`.
+fn publish_bundle(nand: &Nand, bundle: &Path, output: &Path) -> Result<()> {
     let card = bundle.join("sd");
-    fs::create_dir(&card).context("cannot create sd/")?;
+    if !card.exists() {
+        fs::create_dir(&card).context("cannot create sd/")?;
+    }
     write_private(&card.join("nand.bin"), nand.as_bytes()).context("cannot write NAND")?;
     write_private(&card.join("keys.bin"), nand.keys()).context("cannot write keys sidecar")?;
-    if let Some(sd) = sd {
-        write_tree(&card, sd).context("cannot write the SD files")?;
-    }
-    if let Some(usb) = usb {
-        let drive = bundle.join("usb");
-        fs::create_dir(&drive).context("cannot create usb/")?;
-        write_tree(&drive, usb).context("cannot write the USB files")?;
-    }
-    File::open(&bundle)?.sync_all()?;
-    publish(&bundle, output).context("cannot publish NAND restore bundle")
-}
-
-fn write_tree<K>(root: &Path, device: &Device<K>) -> Result<()> {
-    for path in device.folders() {
-        let target = path.under(root);
-        fs::create_dir_all(&target)
-            .with_context(|| format!("cannot create {}", target.display()))?;
-    }
-    for (path, blob) in device.files() {
-        let target = path.under(root);
-        let parent = target.parent().context("file has no parent directory")?;
-        fs::create_dir_all(parent)
-            .with_context(|| format!("cannot create {}", parent.display()))?;
-        write_blob(&target, blob).with_context(|| format!("cannot write {path}"))?;
-    }
-    Ok(())
-}
-
-/// Copies a device file to a new file only its owner may read, streaming it
-/// from where the recipe staged it.
-fn write_blob(path: &Path, blob: &Blob) -> Result<()> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
-    blob.copy_to(&mut file)?;
-    file.sync_all()?;
-    Ok(())
+    File::open(bundle)?.sync_all()?;
+    publish(bundle, output).context("cannot publish NAND restore bundle")
 }
 
 /// Moves a staged file or directory to `target` without replacing anything, then makes the move durable.
@@ -614,11 +606,10 @@ mod tests {
     #[test]
     fn the_output_holds_the_card_and_the_drive() -> Result<()> {
         let work = tempfile::tempdir()?;
-        let digest: String = (Sha256::digest(b"boot").iter())
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
         // Ym9vdA== is "boot" in base64.
-        let file = format!("{{inline: Ym9vdA==, sha256: {digest}, to: apps/x/boot.dol}}");
+        let file = |to: &str| {
+            format!("{{packages: {{x: {{inline_b64: Ym9vdA==, to: {to}}}}}, profile: fat32}}")
+        };
         let names = |path: &Path| -> Result<Vec<String>> {
             let mut names: Vec<String> = (fs::read_dir(path)?)
                 .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
@@ -627,27 +618,36 @@ mod tests {
             Ok(names)
         };
 
-        let yaml =
-            format!("nand: {{menu: 4.3E}}\nsd: {{bundles: [{file}]}}\nusb: {{bundles: [{file}]}}");
-        let recipe = Recipe::read(
-            yaml.as_bytes(),
-            work.path(),
-            &work.path().join("downloads"),
-            Collisions::default(),
-        )?;
-        let output = work.path().join("both");
-        publish_bundle(
-            &Nand::zeroed()?,
-            recipe.sd.as_ref(),
-            recipe.usb.as_ref(),
-            &output,
-        )?;
+        let built = |yaml: &str, name: &str| -> Result<PathBuf> {
+            let recipe = Recipe::read(yaml.as_bytes(), work.path())?;
+            let bundle = work.path().join(format!("{name}-bundle"));
+            build_devices(&recipe, work.path(), &Cache::Memory, &bundle)?;
+            let output = work.path().join(name);
+            publish_bundle(&Nand::zeroed()?, &bundle, &output)?;
+            Ok(output)
+        };
+        let both = format!(
+            "nand: {{menu: 4.3E}}\nsd: {}\nusb: {}",
+            file("apps/x/boot.dol"),
+            file("apps/x/boot.dol")
+        );
+        let output = built(&both, "both")?;
         assert_eq!(names(&output)?, ["sd", "usb"]);
         assert_eq!(names(&output.join("sd"))?, ["apps", "keys.bin", "nand.bin"]);
         assert_eq!(fs::read(output.join("usb/apps/x/boot.dol"))?, b"boot");
 
-        let output = work.path().join("nand-only");
-        publish_bundle(&Nand::zeroed()?, None, None, &output)?;
+        // The card's root holds the NAND and its keys: nothing else goes there.
+        let clash = format!("nand: {{menu: 4.3E}}\nsd: {}", file("/NAND.BIN"));
+        let refusal = format!(
+            "{:#}",
+            built(&clash, "clash").expect_err("nand.bin is wiiform's")
+        );
+        assert!(
+            refusal.contains("is where wiiform puts the NAND"),
+            "{refusal}"
+        );
+
+        let output = built("nand: {menu: 4.3E}", "nand-only")?;
         assert_eq!(names(&output)?, ["sd"]);
         assert_eq!(names(&output.join("sd"))?, ["keys.bin", "nand.bin"]);
         Ok(())
@@ -707,7 +707,6 @@ mod tests {
             cache: Cache::Memory,
             boot_policy: BootPolicy::Stock,
             menu: None,
-            collisions: Collisions::default(),
         };
         let failure = build_with(&options, |_| {
             let no_bootmii = seed::Bootmii {

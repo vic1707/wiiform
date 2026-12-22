@@ -10,6 +10,7 @@ wiiform-recipe = { path = "recipe", features = ["cli"] }
 anyhow.workspace = true
 clap.workspace = true
 clap-stdin = "1.0.0"
+parmentier-core = { path = "../../parmentier/crates/parmentier-core" }
 cxx = "=1.0.205"
 rustix = { version = "1.1.6", features = ["fs", "process"] }
 lzma-rust2 = { version = "=0.26.0", features = ["std"] }

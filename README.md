@@ -13,7 +13,9 @@ operation succeeds.
 
 ## Build from a checkout
 
-Install the pinned tools and build from the repository root.
+Install the pinned tools and build from the repository root. The card's and
+the drive's files are built by parmentier, which must be checked out next to
+this repository, as `../parmentier`.
 
 ```sh
 mise install
@@ -56,8 +58,8 @@ A first build retrieves dependencies if the caches are empty.
 
 ## Recipe build
 
-A recipe has two keys: `nand`, the image to build, and the optional `sd`, files
-for the SD card. The NAND keys described below (`menu`, `setup`, `titles`,
+A recipe has three keys: `nand`, the image to build, and the optional `sd` and
+`usb`, files for the SD card and a USB drive. The NAND keys described below (`menu`, `setup`, `titles`,
 `hbc`, `priiloader`, `rvloader`, ...) all sit under `nand`. See the
 [example recipe](docs/recipe.example.yaml) and its
 [editor schema](docs/wiiform.recipe.schema.json). Run `mise run schema` to
@@ -86,7 +88,7 @@ one commit can share the hash through a YAML anchor, which keeps a version bot
 updating it in one place:
 
 ```yaml
-Nintendont:
+nintendont:
   files:
     boot.dol:
       github_file: { repo: FIX94/Nintendont, commit: &nintendont 7a183459939653cb7bcf59ab137c2758a9f9fae0, path: loader/loader.dol }
@@ -94,8 +96,8 @@ Nintendont:
       github_file: { repo: FIX94/Nintendont, commit: *nintendont, path: nintendont/meta.xml }
 ```
 
-Without `sha256` there is nothing to look a stored copy up by, so the file is
-downloaded on every build; give `sha256` to keep it in `WIIFORM_CACHE`.
+A NAND file is read again on every build. A card or drive file, once checked,
+stays in `WIIFORM_CACHE` when that is set.
 Where the recipe reads one file into memory (Priiloader's `file.dol`, the
 `rvloader` and `d2x` releases, saves and `.gci` files), `member` takes that
 file out of the archive (zip or RAR) the source names, by its path as the
@@ -141,8 +143,9 @@ Downloads last only as long as the build by default: Nintendo titles stay in
 memory, and the recipe's files wait in a temporary directory removed with the
 build. To reuse verified downloads across builds, set `WIIFORM_CACHE` to a
 directory; online builds create it. It holds the Nintendo titles, only files
-that pass Wii title signature and content checks, and in `files/` the recipe's
-verified downloads, by SHA-256. For repeatable offline builds (including CI),
+that pass Wii title signature and content checks, and in `parmentier/` the
+card's and the drive's verified downloads (a
+[parmentier](../parmentier) cache). For repeatable offline builds (including CI),
 also set `WIIFORM_NUS_OFFLINE=1`: a Nintendo title missing from the cache then
 fails the build.
 
@@ -254,8 +257,10 @@ BootMii runs from the SD card's `/bootmii/` folder (`armboot.bin` and
 nand:
   bootmii: {}
 sd:
-  bundles:
-    - url: https://example.com/bootmii-sd-files.zip # /bootmii/armboot.bin and ppcboot.elf
+  profile: fat32
+  packages:
+    bootmii-files:
+      url: https://example.com/bootmii-sd-files.zip # /bootmii/armboot.bin and ppcboot.elf
       sha256: "…"
       unpack: /
 ```
@@ -283,7 +288,7 @@ sd:
   - A seed from an earlier layout: the build stops and asks to regenerate it.
 - **Without the key:** wiiform leaves BootMii alone. The image keeps Nintendo's
   IOS254 stub, so a recipe can return a console to stock.
-- **SD files:** these stay an explicit `sd` bundle.
+- **SD files:** these stay an explicit `sd` package.
 
 ### RVLoader
 
@@ -329,7 +334,7 @@ rvloader:
 RVLoader is started by Priiloader, so `rvloader` requires a `priiloader`
 section without `autoboot` and `return_to`; the other Priiloader settings and
 `hacks` apply as usual. The bootloader loads `apps/RVLoader/boot.dol` from a
-USB drive: put the same release on the drive with a `usb` bundle (see below;
+USB drive: put the same release on the drive with a `usb` package (see below;
 YAML anchors let both name it once, as `github: *rvloader` and
 `sha256: *rvloader_sha256`), or unpack it there yourself.
 
@@ -354,42 +359,77 @@ Booting RVLoader from a prepared image has not yet been confirmed on a console.
 
 ```yaml
 sd:
-  apps: # Each key is the folder apps/<key>/.
+  profile: fat32
+  apps: # Each key is the folder apps/<key>/, in lower case.
     usbloader_gx:
       github: { repo: wiidev/usbloadergx, tag: v4.0-r1283, asset: usbloadergx_r1283.zip }
     riivolution:
       url: https://aerialx.github.io/rvlution.net/riivolution.zip
       sha256: "…"
-    Nintendont:
+    nintendont:
       files:
         boot.dol: { url: "https://raw.githubusercontent.com/FIX94/Nintendont/COMMIT/loader/loader.dol", sha256: "…" }
-  bundles:
-    - github: { repo: Fledge68/WiiFlow_Lite, tag: v5.6.2, asset: wiiflow_v5.6.2.zip }
+  packages:
+    wiiflow:
+      github: { repo: Fledge68/WiiFlow_Lite, tag: v5.6.2, asset: wiiflow_v5.6.2.zip }
       unpack: /
 usb:
-  bundles:
-    - github: { repo: Aurelio92/RVLoader, tag: v2.1, asset: RVLoader_v2.1.zip }
+  profile: fat32
+  packages:
+    rvloader-release:
+      github: { repo: Aurelio92/RVLoader, tag: v2.1, asset: RVLoader_v2.1.zip }
       sha256: "…"
       extract:
         "*/apps/RVLoader/**": /apps/RVLoader/
         "*/rvloader/**": /rvloader/
 ```
 
-`sd` and `usb` take the same two keys. Every file names one source, with
-`sha256` as for WADs: `path`, `url` and `inline` work as for WADs, and
-`github` takes a release asset by `repo`, `tag` and exact `asset` name.
+`sd` and `usb` are [parmentier](../parmentier) targets: its README describes
+their keys in full. In short:
 
-`sd` also takes `bootmii`, which writes `/bootmii/bootmii.ini` (BootMii never
-writes it): `video` (`ntsc`, `pal50`, `pal60` or `progressive`), `autoboot`
-(`hbc` or `sysmenu`) and `boot_delay` (a number, whose unit is undocumented).
-Each key is optional and the file lists the keys given, one `KEY=value` per
-line. That format comes from a wiki page, not from BootMii's source, so check
-it on a console.
+- **`profile`:** `fat32`, the filesystem libfat reads. Paths are compared
+  ignoring case, and a file of 4 GiB or more stops the build.
+- **`packages`:** anything placed from the root, by name. A package names one
+  source: `path`, `url` (with `sha256`), `inline` (text), `inline_b64`,
+  `inline_xz`, `github`, `github_file`, `github_tree` or `google_drive`. It
+  then places it: `to` copies one file, `unpack` unpacks the whole archive
+  into a folder, `extract` unpacks the files its globs choose, and `folder`
+  unpacks one folder of it. Archives are zips, RAR or 7z.
+- **`collisions`:** what happens when two packages write one path:
+  `overwrite` (the default) keeps the later one, `keep_first` the earlier one,
+  and `error` stops the build unless both files are identical. Each replaced
+  file gets a `warning:` line. A package can set its own.
+- **Order:** `packages` first, top to bottom, then `apps`, `bootmii` and
+  `rvloader` in the order you write them.
+- **Hooks:** a package's `transform`, `post` and `check` scripts edit and check
+  its files.
 
-`usb` takes `rvloader`, which writes `/rvloader/configs/<ID>.cfg` for each game
-listed. The ID is the game's code: `RHAP01` for Wii Play, or the four letters of
-a WAD's title. Every key is optional and only the keys given are written; the
-rest keep RVLoader's default for the game's type. The schema lists the keys.
+wiiform adds three keys:
+
+- **`apps`** (both): each key is the app's folder, `apps/<key>/`, in lower
+  case.
+  - **From an archive:** the archive's one folder holding `boot.dol` or
+    `boot.elf` becomes `apps/<key>/`, wherever it sits in the archive
+    (`apps/<name>/`, `<name>/`, or the root). An archive with several such
+    folders, or with files outside it, needs `folder`.
+  - **With `folder`:** a glob naming the one archive folder that becomes
+    `apps/<key>/`, such as `folder: "*/wii/gcmm-dark"` for one of GCMM's
+    builds. It must match exactly one folder; the rest of the archive is left
+    out.
+  - **From loose files:** `files` maps each file name, below `apps/<key>/`,
+    to its own source.
+  - **Either way,** the app must end up with a `boot.dol` or `boot.elf`.
+- **`bootmii`** (`sd` only) writes `/bootmii/bootmii.ini` (BootMii never
+  writes it): `video` (`ntsc`, `pal50`, `pal60` or `progressive`), `autoboot`
+  (`hbc` or `sysmenu`) and `boot_delay` (a number, whose unit is
+  undocumented). Each key is optional and the file lists the keys given, one
+  `KEY=value` per line. That format comes from a wiki page, not from BootMii's
+  source, so check it on a console.
+- **`rvloader`** (`usb` only) writes `/rvloader/configs/<ID>.cfg` for each game
+  listed. The ID is the game's code: `RHAP01` for Wii Play, or the four letters
+  of a WAD's title. Every key is optional and only the keys given are written;
+  the rest keep RVLoader's default for the game's type. The schema lists the
+  keys.
 
 ```yaml
 usb:
@@ -400,66 +440,19 @@ usb:
 ```
 
 `config` writes RVLoader's own `/rvloader/config.cfg`: `theme` names a folder
-under `/rvloader/themes` (the theme's files must be on the drive, from a bundle,
-or the recipe refuses it), and `wii_load_screen` is `verbose` (the default) or
-`spinning_disc`. `saves` puts game saves on the drive, as described under
+under `/rvloader/themes` (the theme's files must be on the drive, from a
+package, or the build stops), and `wii_load_screen` is `verbose` (the default)
+or `spinning_disc`. `saves` puts game saves on the drive, as described under
 [Game saves](#game-saves). One of `config`, `games` and `saves` is needed.
 
-Only `sd` takes `bootmii`, and only `usb` takes `rvloader`.
+Each app is a package named after its key, and `bootmii` and `rvloader` make
+packages of those names: a package of yours cannot share them. Their files collide with the others
+like any file, and a root `nand.bin` or `keys.bin` on the card always stops the
+build.
 
-A file from `bootmii` or `rvloader` collides with others like any device file,
-so a bundle writing the same path gets the usual warning.
-
-- **`apps`:** each key is the app's folder, `apps/<key>/`.
-  - **From an archive:** the archive's one folder holding `boot.dol` or
-    `boot.elf` becomes `apps/<key>/`, wherever it sits in the archive
-    (`apps/<name>/`, `<name>/`, or the root). An archive with several such
-    folders, or with files outside it, needs `folder`.
-  - **With `folder`:** a glob naming the one archive folder that becomes
-    `apps/<key>/`, such as `folder: "*/wii/gcmm-dark"` for one of GCMM's
-    builds. It must match exactly one folder; the rest of the archive is left
-    out.
-  - **From loose files:** `files` maps each file name to its own source and
-    SHA-256.
-  - **Either way,** the app must end up with a `boot.dol` or `boot.elf`.
-- **`bundles`:** anything else, placed from the root: `unpack: DIR` unpacks the
-  whole archive there, `extract` unpacks the files its globs choose, and
-  `to: PATH` copies a single file.
-- **`extract`:** each key is a glob over the archive's paths (`*`, `**`, `?`,
-  `[…]`, `{a,b}`), each value a directory. A matching file loses the folders
-  the glob names before its `**` (all of them when it has none) and keeps the
-  rest: with `"*/data/**": /data/`, `pkg-1.0/data/x/y` lands at `/data/x/y`.
-  Globs match the archive's paths as stored, top folder included: start them
-  with `*/` rather than that folder's name, which usually carries the version,
-  so a release bump keeps them matching. A glob without `**` matches single
-  files only, never a folder. Files no glob matches are left out, as
-  RVLoader's bundled BBLoader and old Nintendont are above. A glob matching no
-  file, or a file matching two globs, stops the build.
-- **Archives:** zips and RAR archives (RAR 1.3 to RAR 7), told apart by their
-  contents rather than their name. A RAR archive is unpacked into the download
-  directory before its files are placed; encrypted and multi-volume RAR
-  archives are refused. macOS `__MACOSX/` and `._*` entries are skipped; other
-  entries must be plain files with relative paths.
-- **Conflicts:** paths are compared ignoring case, as FAT does. When two entries
-  write one path, `--collisions` decides: `overwrite` (the default) keeps the
-  later entry, `keep-first` keeps the earlier one, and `error` stops the build
-  unless both files are identical. Under `overwrite` and `keep-first`, each file
-  that several entries wrote gets one `warning:` line naming the entry that
-  won and the ones it displaced or that were ignored. A path used as both a
-  file and a directory, or a root `nand.bin` or `keys.bin` on the card, always
-  stops the build.
-- **Order:** entries are downloaded, extracted and settled in the order they
-  appear in the recipe: the `apps` and `bundles` keys in the order you write
-  them, and within each one top to bottom. Later entries win under `overwrite`,
-  so put a file you want to keep after the one it replaces.
-
-All files are downloaded and checked when the recipe is read, before the NAND
-build. Device files are streamed to disk rather than held in memory, so a
-multi-gigabyte release works. Each verified download is stored under its
-SHA-256: in `WIIFORM_CACHE/files` when that is set, so the next build reuses
-it, or in a temporary directory removed with the build otherwise. The one size
-limit is FAT32's: a file of 4 GiB or more stops the build, since the card and
-USB drive cannot hold it. Open Shop Channel only serves the latest version of each app, so recipes
+The card's and the drive's files are downloaded, checked and placed before the
+NAND build. Files are streamed to disk rather than held in memory, so a
+multi-gigabyte release works. Open Shop Channel only serves the latest version of each app, so recipes
 pin releases on GitHub (or a URL) instead. mega.nz links cannot be downloaded
 (their key is in the URL fragment and the file is decrypted in the browser):
 mirror the file and use `path`, `inline` or another URL.

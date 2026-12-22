@@ -4,11 +4,37 @@
 //!
 //! The keys come from a wiki page, not from BootMii's source, which the wiki
 //! does not link: check them on a console before relying on one.
-use anyhow::{Result, ensure};
+use parmentier_core::{
+    generator::Generator,
+    plan::{PackagePlan, PlanCx},
+    recipe::{package::Source, path::FilePath, source::Newline},
+};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::CardPath;
+use super::{failed, name};
+
+/// The `bootmii` key.
+#[derive(Clone, Copy, Debug)]
+pub struct Bootmii;
+
+impl Generator for Bootmii {
+    const KEY: &'static str = "bootmii";
+    type Settings = BootmiiIni;
+
+    fn plan(
+        settings: &BootmiiIni,
+        cx: &mut PlanCx<'_>,
+    ) -> parmentier_core::Result<Vec<PackagePlan>> {
+        let to = FilePath::try_from("/bootmii/bootmii.ini".to_owned()).map_err(failed)?;
+        let source = Source::Inline {
+            inline: settings.text()?,
+            newline: Newline::Lf,
+            transform: None,
+        };
+        Ok(vec![cx.files(&name("bootmii")?, &[(to, source)])?])
+    }
+}
 
 /// The video mode BootMii sets.
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
@@ -54,7 +80,7 @@ impl BootmiiAutoboot {
 /// key given. A key left out keeps BootMii's own default.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BootmiiIni {
+pub struct BootmiiIni {
     /// The video mode BootMii sets.
     video: Option<BootmiiVideo>,
     /// What BootMii starts after the boot delay.
@@ -64,8 +90,8 @@ pub(super) struct BootmiiIni {
 }
 
 impl BootmiiIni {
-    /// The file's path and contents. Refuses settings that set no key.
-    pub(super) fn file(&self) -> Result<(CardPath, Vec<u8>)> {
+    /// The file's text. Refuses settings that set no key.
+    fn text(&self) -> parmentier_core::Result<String> {
         let mut lines = Vec::new();
         if let Some(video) = self.video {
             lines.push(format!("VIDEO={}", video.value()));
@@ -76,10 +102,11 @@ impl BootmiiIni {
         if let Some(delay) = self.boot_delay {
             lines.push(format!("BOOTDELAY={delay}"));
         }
-        ensure!(!lines.is_empty(), "bootmii sets no key");
+        if lines.is_empty() {
+            return Err(failed("bootmii sets no key"));
+        }
         let mut text = lines.join("\n");
         text.push('\n');
-        let path = CardPath::try_from(String::from("/bootmii/bootmii.ini"))?;
-        Ok((path, text.into_bytes()))
+        Ok(text)
     }
 }

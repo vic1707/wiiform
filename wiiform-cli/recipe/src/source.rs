@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Where a recipe gets a file from, shared by WADs and device files.
+//! Where a recipe gets a NAND file from: a WAD, a release, a save.
 use std::{
     cell::RefCell,
     fmt,
-    fs::{self, File},
     io::{Read, Write},
     ops::RangeInclusive,
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
 };
 
 use anyhow::{Context, Result, bail, ensure};
@@ -17,12 +15,9 @@ use serde::{Deserialize, Deserializer};
 
 use crate::{
     archive,
-    blob::Hashed,
-    device::Collisions,
-    files::open_regular_file,
     github::{self, BlobCheck},
     read_bounded,
-    wad::{Sha256, download, fetch},
+    wad::{Sha256, fetch},
 };
 
 const NEEDS_SHA256: &str =
@@ -37,29 +32,15 @@ pub(crate) const MEMORY_BOUNDS: RangeInclusive<usize> = 1..=0x2100_0000;
 struct Scope {
     /// Directory of the recipe being read; its relative paths start there.
     directory: PathBuf,
-    /// Where verified downloads wait, by SHA-256.
-    store: Option<PathBuf>,
-    /// What happens when device entries collide.
-    collisions: Collisions,
 }
 
 thread_local! {
     static SCOPE: RefCell<Scope> = RefCell::new(Scope::default());
 }
 
-/// Runs `read` with relative paths resolved against `directory`, downloads kept
-/// in `store`, and device collisions settled by `collisions`.
-pub(crate) fn relative_to<T>(
-    directory: PathBuf,
-    store: PathBuf,
-    collisions: Collisions,
-    read: impl FnOnce() -> T,
-) -> T {
-    let previous = SCOPE.replace(Scope {
-        directory,
-        store: Some(store),
-        collisions,
-    });
+/// Runs `read` with relative paths resolved against `directory`.
+pub(crate) fn relative_to<T>(directory: PathBuf, read: impl FnOnce() -> T) -> T {
+    let previous = SCOPE.replace(Scope { directory });
     let result = read();
     SCOPE.set(previous);
     result
@@ -252,82 +233,6 @@ impl Source {
             published_sha256,
         })
     }
-
-    /// Puts the file on disk, verified, and returns its path. A local file stays
-    /// where it is; anything else is stored under its SHA-256, so a file already
-    /// there is not downloaded again.
-    pub(crate) fn stage(self, sha256: Option<Sha256>) -> Result<PathBuf> {
-        match self {
-            Self::Path(path) => {
-                let path = SCOPE.with_borrow(|context| context.directory.join(path));
-                let (mut file, _) = open_regular_file(&path)?;
-                if let Some(expected) = sha256 {
-                    let mut hashed = Hashed::new(std::io::sink());
-                    std::io::copy(&mut file, &mut hashed)
-                        .with_context(|| format!("cannot read {}", path.display()))?;
-                    ensure!(hashed.finish().1 == expected, MISMATCH);
-                }
-                Ok(path)
-            }
-            Self::Url(url) => {
-                let expected = sha256.context(NEEDS_SHA256)?;
-                store(expected, |out| download(&url, out))
-                    .with_context(|| format!("cannot download {url}"))
-            }
-            Self::Inline(bytes) => match sha256 {
-                Some(expected) => store(expected, |out| Ok(out.write_all(&bytes)?)),
-                None => store_bytes(&bytes),
-            },
-            Self::InlineXz(compressed) => match sha256 {
-                Some(expected) => store(expected, |out| unxz(&compressed, out, u64::MAX)),
-                None => {
-                    let mut pending = Pending::create()?;
-                    unxz(&compressed, &mut pending, u64::MAX)?;
-                    pending.finish(None)
-                }
-            },
-            Self::Github(asset) => {
-                let release = asset.find()?;
-                let expected =
-                    expected_sha256(sha256, release.sha256, false)?.context(NEEDS_SHA256)?;
-                store(expected, |out| download(&release.url, out))
-                    .with_context(|| format!("cannot download {}", release.url))
-            }
-            Self::GithubFile(file) => {
-                let expected = file.find()?;
-                let url = file.url()?;
-                let checked = |out: &mut Pending| -> Result<()> {
-                    let mut check = BlobCheck::new(out, expected.clone());
-                    download(&url, &mut check)?;
-                    check.finish()?;
-                    Ok(())
-                };
-                // With no SHA-256 to look the file up by, it is downloaded each time.
-                match sha256 {
-                    Some(sha256) => match stored(sha256)? {
-                        // Another source may have stored it: it must be the commit's file too.
-                        Some(path) => {
-                            let mut check = BlobCheck::new(std::io::sink(), expected.clone());
-                            let mut copy = File::open(&path)
-                                .with_context(|| format!("cannot read {}", path.display()))?;
-                            std::io::copy(&mut copy, &mut check)?;
-                            check.finish().context(
-                                "the stored file with the recipe's SHA-256 is not the one the commit records",
-                            )?;
-                            Ok(path)
-                        }
-                        None => store(sha256, checked),
-                    },
-                    None => {
-                        let mut pending = Pending::create()?;
-                        checked(&mut pending)?;
-                        pending.finish(None)
-                    }
-                }
-                .with_context(|| format!("cannot download {url}"))
-            }
-        }
-    }
 }
 
 /// Largest xz dictionary accepted, as for seeds.
@@ -369,108 +274,6 @@ fn expected_sha256(
             Ok(None)
         }
         (given, published) => Ok(given.or(published)),
-    }
-}
-
-/// What happens when device entries collide, as the recipe was read.
-pub(crate) fn collisions() -> Collisions {
-    SCOPE.with_borrow(|scope| scope.collisions)
-}
-
-/// Puts generated bytes in the store under their SHA-256 and returns the path.
-pub(crate) fn store_bytes(bytes: &[u8]) -> Result<PathBuf> {
-    store(Sha256::of(bytes), |out| Ok(out.write_all(bytes)?))
-}
-
-/// The recipe's store directory, created if needed.
-fn store_directory() -> Result<PathBuf> {
-    let store = SCOPE
-        .with_borrow(|context| context.store.clone())
-        .context("no directory is set for downloads")?;
-    fs::create_dir_all(&store).with_context(|| format!("cannot create {}", store.display()))?;
-    Ok(store)
-}
-
-/// A file's name in the store: its SHA-256 in hex.
-fn stored_name(sha256: Sha256) -> String {
-    sha256.0.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// The file stored under `sha256`, if one is.
-fn stored(sha256: Sha256) -> Result<Option<PathBuf>> {
-    let target = store_directory()?.join(stored_name(sha256));
-    Ok(target.is_file().then_some(target))
-}
-
-/// Writes a file under its SHA-256 in the store, unless it is already there.
-fn store(expected: Sha256, write: impl FnOnce(&mut Pending) -> Result<()>) -> Result<PathBuf> {
-    if let Some(target) = stored(expected)? {
-        return Ok(target);
-    }
-    let mut pending = Pending::create()?;
-    write(&mut pending)?;
-    pending.finish(Some(expected))
-}
-
-/// A file being written to the store. The bytes go to a partial file first, so
-/// an interrupted write leaves nothing under the name a later build would
-/// trust; the partial file is removed unless the write is finished.
-pub(crate) struct Pending {
-    /// Taken when the file is finished.
-    hashed: Option<Hashed<File>>,
-    partial: PathBuf,
-    stored: bool,
-}
-
-impl Pending {
-    pub(crate) fn create() -> Result<Self> {
-        // Each write has its own partial file, so concurrent writes of one file do not share it.
-        static WRITES: AtomicU64 = AtomicU64::new(0);
-        let writes = WRITES.fetch_add(1, Ordering::Relaxed);
-        let partial = store_directory()?.join(format!(".partial-{}-{writes}", std::process::id()));
-        let file = File::create(&partial)
-            .with_context(|| format!("cannot create {}", partial.display()))?;
-        Ok(Self {
-            hashed: Some(Hashed::new(file)),
-            partial,
-            stored: false,
-        })
-    }
-
-    /// Stores the file under its SHA-256, which must be `expected` when given,
-    /// and returns its path.
-    pub(crate) fn finish(mut self, expected: Option<Sha256>) -> Result<PathBuf> {
-        let (file, actual) = (self.hashed.take())
-            .context("the file is already stored")?
-            .finish();
-        ensure!(expected.is_none_or(|expected| expected == actual), MISMATCH);
-        file.sync_all()?;
-        let target = store_directory()?.join(stored_name(actual));
-        fs::rename(&self.partial, &target)
-            .with_context(|| format!("cannot store {}", target.display()))?;
-        self.stored = true;
-        Ok(target)
-    }
-}
-
-impl Write for Pending {
-    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
-        match &mut self.hashed {
-            Some(hashed) => hashed.write(buffer),
-            None => Err(std::io::Error::other("the file is already stored")),
-        }
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.hashed.as_mut().map_or(Ok(()), Hashed::flush)
-    }
-}
-
-impl Drop for Pending {
-    fn drop(&mut self) {
-        if !self.stored {
-            let _ = fs::remove_file(&self.partial);
-        }
     }
 }
 

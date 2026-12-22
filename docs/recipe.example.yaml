@@ -139,9 +139,10 @@ nand:
 # asset}, or github_file: {repo, commit, path}), with sha256 as for WADs:
 # optional for path, inline, inline_xz and github_file, required for a url. inline_xz is the file xz-compressed then base64-encoded;
 # its sha256 is the decompressed file's.
-sd:
-  apps: # Each key is the card folder apps/<key>/.
-    Example: # From an archive, its folder holding boot.dol or boot.elf becomes apps/Example/.
+sd: # A parmentier target: its packages, plus apps and bootmii.
+  profile: fat32 # The card's filesystem: paths ignore case, files stay under 4 GiB.
+  apps: # Each key is the card folder apps/<key>/, in lower case.
+    example: # From an archive, its folder holding boot.dol or boot.elf becomes apps/example/.
       path: sd/example-app.zip
       sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     # usbloader_gx:
@@ -150,31 +151,36 @@ sd:
     #   github: {repo: suloku/gcmm, tag: "1.5.2", asset: gcmm_1.5.2.zip}
     #   sha256: "840dbfea6d4fbd5f266dcda92e69088d78fb95987685a2d65285d07b66986f5f"
     #   folder: "*/wii/gcmm-dark" # */ is the release's versioned top folder.
-    # Nintendont: # Loose files instead of an archive.
+    # nintendont: # Loose files instead of an archive.
     #   files:
     #     boot.dol: # A file of a repository at a commit; &nintendont lets other files reuse the hash.
     #       github_file: {repo: FIX94/Nintendont, commit: &nintendont 7a183459939653cb7bcf59ab137c2758a9f9fae0, path: loader/loader.dol}
     #     meta.xml:
     #       github_file: {repo: FIX94/Nintendont, commit: *nintendont, path: nintendont/meta.xml}
   # bootmii: {video: ntsc, autoboot: hbc, boot_delay: 5} # Writes /bootmii/bootmii.ini; each key optional.
-  # bundles: # Anything else, placed from the card's root.
-  #   - github: {repo: Fledge68/WiiFlow_Lite, tag: v5.6.2, asset: wiiflow_v5.6.2.zip}
-  #     unpack: / # The whole archive, zip or RAR.
-  #   - path: covers.zip
+  # packages: # Anything else, placed from the card's root, by name.
+  #   wiiflow:
+  #     github: {repo: Fledge68/WiiFlow_Lite, tag: v5.6.2, asset: wiiflow_v5.6.2.zip}
+  #     unpack: / # The whole archive, zip, RAR or 7z.
+  #   covers:
+  #     path: covers.zip
   #     sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-  #     extract: {"**/*.png": /rvloader/covers/} # Glob -> directory; unmatched files stay out.
+  #     extract: {"**/*.png": /rvloader/covers/} # Glob -> folder; unmatched files stay out.
 
-# Files for a USB drive, published in usb/. Same shape as sd.
+# Files for a USB drive, published in usb/. Same shape as sd, with rvloader
+# instead of bootmii.
 # usb:
+#   profile: fat32
 #   rvloader: # Writes /rvloader/config.cfg and /rvloader/configs/<ID>.cfg per game; keys optional.
-#     config: {theme: main, wii_load_screen: verbose} # The theme's files come from the bundle below.
+#     config: {theme: main, wii_load_screen: verbose} # The theme's files come from the package below.
 #     games:
 #       RHAP01: {bluetooth: true, usb_saves: false, wifi: auto}
 #     saves:
 #       wii: {RMCP01: {data_bin: {path: saves/RMCP01/data.bin}}} # RVLoader's emulated NAND, read when usb_saves is on.
 #       gc: {GALE: [{path: saves/GALE-SuperSmashBros.gci}]} # Builds Nintendont's card /saves/GALE.raw.
-#   bundles:
-#     - github: {repo: Aurelio92/RVLoader, tag: v2.1, asset: RVLoader_v2.1.zip}
+#   packages:
+#     rvloader-release: # Not rvloader: the rvloader key names its own package so.
+#       github: {repo: Aurelio92/RVLoader, tag: v2.1, asset: RVLoader_v2.1.zip}
 #       sha256: "31802b749b1658e45a402264d378f7a5b738abf8a4183cf1eb527551d811b404"
 #       extract: # The RVLoader app and its data, without the bundled BBLoader and Nintendont.
 #         "*/apps/RVLoader/**": /apps/RVLoader/ # */ is the release's versioned top folder.

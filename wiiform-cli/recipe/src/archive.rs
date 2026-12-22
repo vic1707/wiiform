@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The files of a zip or RAR archive: on disk for device files, in memory for
-//! the small releases read whole.
+//! The files of a zip or RAR archive, read whole in memory: the small
+//! releases and saves the NAND takes.
 use std::{
     cell::RefCell,
     collections::HashSet,
-    fs::File,
     io::{self, Cursor, Read, Seek, Write},
-    path::Path,
     rc::Rc,
 };
 
 use anyhow::{Context, Result, bail, ensure};
-
-use crate::{blob::Blob, source::Pending};
 
 /// The archive formats read, told apart by their first bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,45 +26,6 @@ impl Format {
             Self::Rar
         } else {
             Self::Zip
-        }
-    }
-
-    fn of_file(path: &Path) -> Result<Self> {
-        let mut head = Vec::with_capacity(16);
-        (File::open(path).with_context(|| format!("cannot open {}", path.display()))?)
-            .take(16)
-            .read_to_end(&mut head)?;
-        Ok(Self::of(&head))
-    }
-}
-
-/// The archive on disk, as files read from it when copied. A RAR archive is
-/// unpacked into the store instead: its files may depend on each other (a
-/// "solid" archive), so one cannot be read on its own.
-pub(crate) fn members(archive: &Path) -> Result<Vec<(String, Blob)>> {
-    match Format::of_file(archive)? {
-        Format::Zip => {
-            let file = File::open(archive)
-                .with_context(|| format!("cannot open {}", archive.display()))?;
-            let mut zip = zip_archive(file)?;
-            Ok(zip_list(&mut zip)?
-                .into_iter()
-                .map(|listed| {
-                    let blob = Blob::Member {
-                        archive: archive.to_owned(),
-                        index: listed.index,
-                        size: listed.size,
-                    };
-                    (listed.name, blob)
-                })
-                .collect())
-        }
-        Format::Rar => {
-            let rar = rars::ArchiveReader::read_path(archive).context(NOT_AN_ARCHIVE)?;
-            rar_files(&rar, |_| true, Pending::create)?
-                .into_iter()
-                .map(|(name, pending)| Ok((name, Blob::file(pending.finish(None)?)?)))
-                .collect()
         }
     }
 }

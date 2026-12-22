@@ -5,12 +5,12 @@
 //! [`Recipe`] reads, downloads and checks every file it names.
 use std::{io::Read, path::Path};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_saphyr::Spanned;
 
 mod archive;
-mod blob;
 mod defaults;
 pub mod device;
 mod files;
@@ -27,9 +27,8 @@ mod wad;
 pub mod yaml;
 
 pub use self::{
-    blob::Blob,
     defaults::Defaulted,
-    device::{Collisions, Device, Sd, Usb},
+    device::{SdTarget, UsbTarget},
     files::{ResolvedPath, open_regular_file, read_bounded},
     nand::{
         Nand,
@@ -51,12 +50,14 @@ pub use self::{
 pub struct Recipe {
     /// The NAND image to build.
     pub nand: Nand,
-    /// Files for the SD card, published in sd/ next to nand.bin and keys.bin.
-    #[schemars(with = "Option<device::SdDevice>")]
-    pub sd: Option<Device<Sd>>,
-    /// Files for a USB drive, published in usb/.
-    #[schemars(with = "Option<device::UsbDevice>")]
-    pub usb: Option<Device<Usb>>,
+    /// Files for the SD card, published in sd/ next to nand.bin and keys.bin:
+    /// a parmentier target, with `apps` and `bootmii`.
+    #[schemars(with = "Option<SdTarget>")]
+    pub sd: Option<Spanned<SdTarget>>,
+    /// Files for a USB drive, published in usb/: a parmentier target, with
+    /// `apps` and `rvloader`.
+    #[schemars(with = "Option<UsbTarget>")]
+    pub usb: Option<Spanned<UsbTarget>>,
     /// The keys the recipe left out that Wiiform filled in, sorted by key.
     #[serde(skip)]
     #[schemars(skip)]
@@ -65,17 +66,12 @@ pub struct Recipe {
 
 impl Recipe {
     /// Reads a recipe whose local paths are relative to `directory`.
-    /// Reads the recipe. Relative paths start at `directory`, downloaded files
-    /// are kept in `store` (created if needed), and device entries that write the
-    /// same path are settled by `collisions`.
-    pub fn read(
-        input: impl Read,
-        directory: &Path,
-        store: &Path,
-        collisions: Collisions,
-    ) -> Result<Self> {
+    /// Reads the recipe, its relative paths starting at `directory`. The
+    /// NAND's files are read now; the `sd` and `usb` files are only planned:
+    /// [`Recipe::devices`] gives them to parmentier.
+    pub fn read(input: impl Read, directory: &Path) -> Result<Self> {
         let (recipe, defaulted) = crate::defaults::collect(|| {
-            crate::source::relative_to(directory.to_owned(), store.to_owned(), collisions, || {
+            crate::source::relative_to(directory.to_owned(), || {
                 serde_saphyr::from_reader_with_options(input, crate::yaml::options())
             })
         });
@@ -93,31 +89,50 @@ impl Recipe {
         Ok(recipe)
     }
 
-    /// One notice per device file that more than one entry wrote, prefixed with
-    /// the device it is on.
-    pub fn collision_notices(&self) -> Vec<String> {
-        fn notices<K>(name: &str, device: Option<&Device<K>>) -> Vec<String> {
-            (device.iter().flat_map(|device| device.notices()))
-                .map(|notice| format!("{name}: {notice}"))
-                .collect()
+    /// The `sd` and `usb` targets as a parmentier recipe, or none when the
+    /// recipe has neither.
+    pub fn devices(&self) -> Result<Option<parmentier_core::Recipe>> {
+        let mut targets = Vec::new();
+        if let Some(sd) = &self.sd {
+            targets.push(device("sd", sd, sd.value.clone().erased())?);
         }
-        let mut all = notices("sd", self.sd.as_ref());
-        all.extend(notices("usb", self.usb.as_ref()));
-        all
+        if let Some(usb) = &self.usb {
+            targets.push(device("usb", usb, usb.value.clone().erased())?);
+        }
+        if targets.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(parmentier_core::Recipe::from_targets(
+            targets,
+            parmentier_core::recipe::Limits::default(),
+        )?))
     }
 
     /// Checks what the types cannot express. Call it again after changing a field.
     pub fn validate(&self) -> Result<()> {
         self.nand.validate()?;
-        // The card's root also holds the NAND and its keys.
-        for path in self.sd.iter().flat_map(|sd| sd.files().keys()) {
-            ensure!(
-                !["/nand.bin", "/keys.bin"].contains(&path.folded().as_str()),
-                "sd: {path} is where wiiform puts the NAND and its keys"
-            );
-        }
+        self.devices()?;
         Ok(())
     }
+}
+
+/// The device `key`, at the place `spanned` holds in the recipe.
+fn device<T>(
+    key: &str,
+    spanned: &Spanned<T>,
+    target: parmentier_core::recipe::Target,
+) -> Result<
+    parmentier_core::recipe::Entry<parmentier_core::recipe::Name, parmentier_core::recipe::Target>,
+> {
+    Ok(parmentier_core::recipe::Entry {
+        key: parmentier_core::recipe::Name::try_from(key.to_owned())
+            .map_err(|error| anyhow::anyhow!("{error}"))?,
+        pos: parmentier_core::recipe::Pos {
+            line: spanned.referenced.line(),
+            column: spanned.referenced.column(),
+        },
+        value: target,
+    })
 }
 
 /// The JSON Schema of a recipe, for editors.
