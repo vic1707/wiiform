@@ -2276,6 +2276,108 @@
       },
       "unevaluatedProperties": false
     },
+    "Part": {
+      "description": "A named group of a target's packages, which go in the target's tree. It\ntakes the target's profile and `collisions`. Keys of your own start with\n`x-`.",
+      "type": "object",
+      "properties": {
+        "apps": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/App"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "bootmii": {
+          "$ref": "#/$defs/BootmiiIni"
+        },
+        "packages": {
+          "description": "The packages, by name, placed in the order written. Their names differ\nfrom those of the target's other packages.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Package"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "packages"
+          ]
+        },
+        {
+          "required": [
+            "apps"
+          ]
+        },
+        {
+          "required": [
+            "bootmii"
+          ]
+        }
+      ],
+      "patternProperties": {
+        "^x-": true
+      },
+      "unevaluatedProperties": false
+    },
+    "Part2": {
+      "description": "A named group of a target's packages, which go in the target's tree. It\ntakes the target's profile and `collisions`. Keys of your own start with\n`x-`.",
+      "type": "object",
+      "properties": {
+        "apps": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/App"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "packages": {
+          "description": "The packages, by name, placed in the order written. Their names differ\nfrom those of the target's other packages.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Package"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "rvloader": {
+          "$ref": "#/$defs/RvloaderSettings"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "packages"
+          ]
+        },
+        {
+          "required": [
+            "apps"
+          ]
+        },
+        {
+          "required": [
+            "rvloader"
+          ]
+        }
+      ],
+      "patternProperties": {
+        "^x-": true
+      },
+      "unevaluatedProperties": false
+    },
     "PassphraseInput": {
       "description": "Where a passphrase comes from.",
       "oneOf": [
@@ -3686,7 +3788,7 @@
           "$ref": "#/$defs/BootmiiIni"
         },
         "collisions": {
-          "description": "What happens when two packages place the same path. Default: overwrite.",
+          "description": "What happens when two packages place the same path. Default:\noverwrite. Two parts placing one path is always an error.",
           "$ref": "#/$defs/Collisions",
           "default": "overwrite"
         },
@@ -3695,6 +3797,17 @@
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/Package"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "parts": {
+          "description": "Named groups of packages that go in the same tree, after the\ntarget's own, such as the files of one game.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Part"
           },
           "minProperties": 1,
           "propertyNames": {
@@ -3710,6 +3823,11 @@
         {
           "required": [
             "packages"
+          ]
+        },
+        {
+          "required": [
+            "parts"
           ]
         },
         {
@@ -3746,7 +3864,7 @@
           }
         },
         "collisions": {
-          "description": "What happens when two packages place the same path. Default: overwrite.",
+          "description": "What happens when two packages place the same path. Default:\noverwrite. Two parts placing one path is always an error.",
           "$ref": "#/$defs/Collisions",
           "default": "overwrite"
         },
@@ -3755,6 +3873,17 @@
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/Package"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "parts": {
+          "description": "Named groups of packages that go in the same tree, after the\ntarget's own, such as the files of one game.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Part2"
           },
           "minProperties": 1,
           "propertyNames": {
@@ -3773,6 +3902,11 @@
         {
           "required": [
             "packages"
+          ]
+        },
+        {
+          "required": [
+            "parts"
           ]
         },
         {
