@@ -546,6 +546,11 @@
       "type": "string",
       "pattern": "^[^/\\s]+(/[^/\\s]+)*$"
     },
+    "CardGlob": {
+      "description": "A glob over the card's paths, from its root, such as `/Nintendo` or\n`/**/._*`. `*` stays within a folder; `**` crosses folders. A glob that\nmatches a folder covers everything in it.",
+      "type": "string",
+      "pattern": "^/[^\\\\]+$"
+    },
     "Channel": {
       "description": "A channel WAD to install when its title is absent, or to verify when it is\npresent: a channel, a Virtual Console or WiiWare title, or an app channel.",
       "type": "object",
@@ -3825,6 +3830,13 @@
           "$ref": "#/$defs/Collisions",
           "default": "overwrite"
         },
+        "ignore": {
+          "description": "What `parm diff --untracked` and `parm sync --prune` leave out among\nthe card's files the recipe does not place, such as what the device\nwrites there itself: `/Nintendo`, `/**/._*`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CardGlob"
+          }
+        },
         "packages": {
           "description": "The packages, by name, placed in the order written.",
           "type": "object",
@@ -3900,6 +3912,13 @@
           "description": "What happens when two packages place the same path. Default:\noverwrite. Two parts placing one path is always an error.",
           "$ref": "#/$defs/Collisions",
           "default": "overwrite"
+        },
+        "ignore": {
+          "description": "What `parm diff --untracked` and `parm sync --prune` leave out among\nthe card's files the recipe does not place, such as what the device\nwrites there itself: `/Nintendo`, `/**/._*`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CardGlob"
+          }
         },
         "packages": {
           "description": "The packages, by name, placed in the order written.",
