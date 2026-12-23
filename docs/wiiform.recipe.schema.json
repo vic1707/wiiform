@@ -96,6 +96,17 @@
               "type": "null"
             }
           ]
+        },
+        "x-version": {
+          "description": "Your version of the package, such as 1.1.5, which `parm diff` and\n`parm sync` show.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackageVersion"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "allOf": [
@@ -2197,6 +2208,17 @@
               "type": "null"
             }
           ]
+        },
+        "x-version": {
+          "description": "Your version of the package, such as 1.1.5, which `parm diff` and\n`parm sync` show.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackageVersion"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "allOf": [
@@ -2275,6 +2297,17 @@
         "^x-": true
       },
       "unevaluatedProperties": false
+    },
+    "PackageVersion": {
+      "description": "A package's version as written: text, or a number such as 2.1.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        }
+      ]
     },
     "Part": {
       "description": "A named group of a target's packages, which go in the target's tree. It\ntakes the target's profile and `collisions`. Keys of your own start with\n`x-`.",
