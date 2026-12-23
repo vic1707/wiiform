@@ -4,7 +4,7 @@ use clap::Parser;
 use std::{path::PathBuf, process::ExitCode};
 use wiiform::{
     recipe::Menu,
-    workflow::{self, BootPolicy, BuildOptions, Cache, FileOrStdin},
+    workflow::{self, BootPolicy, BuildOptions, Cache, FileOrStdin, LockOptions},
 };
 
 #[derive(Debug, Parser)]
@@ -38,6 +38,17 @@ struct Cli {
     /// Override the recipe menu with 4.3E, 4.3U, or 4.3J.
     #[arg(long, value_enum)]
     menu: Option<Menu>,
+
+    /// Stops if wiiform.lock lacks one of the card's or the drive's GitHub
+    /// sources, rather than adding it.
+    #[arg(long)]
+    locked: bool,
+
+    /// The recipe's name in wiiform.lock, for a recipe that is not a file
+    /// (stdin, or a pipe such as <(sops -d …)): the lock is then in the
+    /// working directory. Without it, such a recipe builds without a lock.
+    #[arg(long, value_name = "NAME")]
+    lock_as: Option<String>,
 }
 
 fn run(cli: Cli) -> Result<()> {
@@ -48,6 +59,10 @@ fn run(cli: Cli) -> Result<()> {
         cache: Cache::from_environment()?,
         boot_policy: cli.boot_policy,
         menu: cli.menu,
+        lock: LockOptions {
+            lock_as: cli.lock_as,
+            locked: cli.locked,
+        },
     };
     workflow::build(&options).context("Wiiform build failed")?;
     println!("Built NAND restore bundle at {}", options.output.display());

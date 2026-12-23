@@ -48,12 +48,76 @@ pub struct BuildOptions {
     pub cache: Cache,
     pub boot_policy: BootPolicy,
     pub menu: Option<Menu>,
+    pub lock: LockOptions,
+}
+
+/// The lock of the card's and the drive's GitHub sources, `wiiform.lock`
+/// beside the recipe. The NAND's sources are not locked.
+#[derive(Clone, Debug, Default)]
+pub struct LockOptions {
+    /// The recipe's name in the lock. Needed for a recipe that is not a file,
+    /// such as stdin or `<(sops -d …)`: its lock is then in the working
+    /// directory. Without it, such a recipe builds without a lock.
+    pub lock_as: Option<String>,
+    /// Stops if the lock lacks a GitHub source, rather than adding it.
+    pub locked: bool,
+}
+
+/// The lock's name, beside the recipe.
+pub const LOCK_FILE: &str = "wiiform.lock";
+
+/// Where the recipe's lock is, and the recipe's name in it.
+struct LockPlace {
+    path: PathBuf,
+    name: String,
+}
+
+impl LockOptions {
+    fn place(&self, recipe: &FileOrStdin, directory: &Path) -> Option<LockPlace> {
+        let path = Path::new(recipe.filename());
+        // A pipe such as <(sops -d …) is no file to put a lock beside.
+        let regular =
+            recipe.is_file() && fs::metadata(path).is_ok_and(|metadata| metadata.is_file());
+        let name = match (&self.lock_as, regular) {
+            (Some(name), _) => name.clone(),
+            (None, true) => path.file_name()?.to_str()?.to_owned(),
+            (None, false) => return None,
+        };
+        Some(LockPlace {
+            path: directory.join(LOCK_FILE),
+            name,
+        })
+    }
+}
+
+impl LockPlace {
+    /// Replaces the recipe's entries with `locked` when they changed, and
+    /// says what changed.
+    fn save(
+        &self,
+        mut file: parmentier_core::LockFile,
+        old: &parmentier_core::Locked,
+        locked: parmentier_core::Locked,
+    ) -> Result<()> {
+        let changes = old.changes(&locked);
+        if changes.is_empty() {
+            return Ok(());
+        }
+        for change in &changes {
+            eprintln!("lock: {change}");
+        }
+        file.set(&self.name, locked);
+        file.write(&self.path)
+            .with_context(|| format!("cannot write {}", self.path.display()))?;
+        eprintln!("info: wrote {}", self.path.display());
+        Ok(())
+    }
 }
 
 impl Cache {
     /// Downloads last only as long as the build by default. Set `WIIFORM_CACHE`
     /// to reuse them across builds: authenticated Nintendo titles, and the
-    /// recipe's verified files in `files/`. `WIIFORM_NUS_OFFLINE=1` requires
+    /// card's and the drive's verified files in `parmentier/`. `WIIFORM_NUS_OFFLINE=1` requires
     /// the cache to hold every Nintendo title requested.
     pub fn from_environment() -> Result<Self> {
         let offline = match std::env::var("WIIFORM_NUS_OFFLINE") {
@@ -227,7 +291,24 @@ fn build_with(
         .tempdir_in(output_parent(&options.output)?)
         .context("cannot create a staging directory next to the output")?;
     let bundle = staging.path().join("bundle");
-    build_devices(&recipe, &directory, &options.cache, &bundle)?;
+    let place = options.lock.place(&options.recipe, &directory);
+    ensure!(
+        place.is_some() || !options.lock.locked,
+        "--locked needs a lock: name a recipe that is not a file with --lock-as"
+    );
+    let file = match &place {
+        Some(place) => parmentier_core::LockFile::read(&place.path)?,
+        None => parmentier_core::LockFile::default(),
+    };
+    let old = place
+        .as_ref()
+        .map(|place| file.recipe(&place.name))
+        .unwrap_or_default();
+    let lock = place.as_ref().map(|_| parmentier_core::Lock {
+        locked: &old,
+        frozen: options.lock.locked,
+    });
+    let locked = build_devices(&recipe, &directory, &options.cache, &bundle, lock)?;
     let (mut nand, identity, bootmii, network) = create_stock(&recipe)?;
 
     let removals: Vec<TitleId> = (recipe.nand.remove.iter())
@@ -330,7 +411,11 @@ fn build_with(
 
     nand.verify_generated_nand(&identity)
         .context("cannot verify generated NAND")?;
-    publish_bundle(&nand, &bundle, &options.output)
+    publish_bundle(&nand, &bundle, &options.output)?;
+    match place {
+        Some(place) if !options.lock.locked => place.save(file, &old, locked),
+        _ => Ok(()),
+    }
 }
 
 /// Prints what parmentier reports while it builds the card and the drive.
@@ -369,12 +454,19 @@ impl parmentier_core::Observer for Printer {
 }
 
 /// Builds the recipe's `sd` and `usb` into `bundle`, as sd/ and usb/, with
-/// parmentier. Its downloads stay in the cache's parmentier/ when there is a
-/// cache. Without `sd` or `usb`, `bundle` is just made.
-fn build_devices(recipe: &Recipe, directory: &Path, cache: &Cache, bundle: &Path) -> Result<()> {
+/// parmentier, and gives the lock's entries for their GitHub sources. Its
+/// downloads stay in the cache's parmentier/ when there is a cache. Without
+/// `sd` or `usb`, `bundle` is just made.
+fn build_devices(
+    recipe: &Recipe,
+    directory: &Path,
+    cache: &Cache,
+    bundle: &Path,
+    lock: Option<parmentier_core::Lock<'_>>,
+) -> Result<parmentier_core::Locked> {
     let Some(devices) = recipe.devices()? else {
         fs::create_dir(bundle).context("cannot create the staging bundle")?;
-        return Ok(());
+        return Ok(parmentier_core::Locked::default());
     };
     let store = match cache {
         Cache::Directory { path, .. } => parmentier_core::Cache::open(path.join("parmentier"))?,
@@ -392,9 +484,9 @@ fn build_devices(recipe: &Recipe, directory: &Path, cache: &Cache, bundle: &Path
         cache: &store,
         network: parmentier_core::Network::Online(&transport),
         observer: &Printer::default(),
-        lock: None,
+        lock,
     };
-    parmentier_core::build(&devices, bundle, &options)
+    let report = parmentier_core::build(&devices, bundle, &options)
         .context("cannot build the card and the drive")?;
     fs::set_permissions(bundle, fs::Permissions::from_mode(0o700))?;
     // The card's root also holds the NAND and its keys.
@@ -407,7 +499,7 @@ fn build_devices(recipe: &Recipe, directory: &Path, cache: &Cache, bundle: &Path
             );
         }
     }
-    Ok(())
+    Ok(report.lock)
 }
 
 /// Installs and configures Priiloader with its boot file, if it has one, and
@@ -623,6 +715,28 @@ mod tests {
     }
 
     #[test]
+    fn the_lock_sits_beside_a_recipe_file_or_takes_a_name() -> Result<()> {
+        let work = tempfile::tempdir()?;
+        let recipe = work.path().join("salon.yml");
+        fs::write(&recipe, "nand: {menu: 4.3E}")?;
+        let file: FileOrStdin = recipe.to_str().context("UTF-8 path")?.parse()?;
+        let stdin: FileOrStdin = "-".parse()?;
+        let named = LockOptions {
+            lock_as: Some("salon.yml".into()),
+            locked: false,
+        };
+        let place = LockOptions::default()
+            .place(&file, work.path())
+            .context("a file has a lock")?;
+        assert_eq!(place.path, work.path().join("wiiform.lock"));
+        assert_eq!(place.name, "salon.yml");
+        assert!(LockOptions::default().place(&stdin, work.path()).is_none());
+        let place = named.place(&stdin, work.path()).context("named")?;
+        assert_eq!(place.name, "salon.yml");
+        Ok(())
+    }
+
+    #[test]
     fn the_output_holds_the_card_and_the_drive() -> Result<()> {
         let work = tempfile::tempdir()?;
         // Ym9vdA== is "boot" in base64.
@@ -640,7 +754,7 @@ mod tests {
         let built = |yaml: &str, name: &str| -> Result<PathBuf> {
             let recipe = Recipe::read(yaml.as_bytes(), work.path())?;
             let bundle = work.path().join(format!("{name}-bundle"));
-            build_devices(&recipe, work.path(), &Cache::Memory, &bundle)?;
+            build_devices(&recipe, work.path(), &Cache::Memory, &bundle, None)?;
             let output = work.path().join(name);
             publish_bundle(&Nand::zeroed()?, &bundle, &output)?;
             Ok(output)
@@ -726,6 +840,7 @@ mod tests {
             cache: Cache::Memory,
             boot_policy: BootPolicy::Stock,
             menu: None,
+            lock: LockOptions::default(),
         };
         let failure = build_with(&options, |_| {
             let no_bootmii = seed::Bootmii {

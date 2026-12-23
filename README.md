@@ -450,6 +450,15 @@ packages of those names: a package of yours cannot share them. Their files colli
 like any file, and a root `nand.bin` or `keys.bin` on the card always stops the
 build.
 
+`wiiform.lock`, beside the recipe, records what the card's and the drive's
+GitHub sources resolved to (a `latest` tag or a version range such as `^1.12`,
+an asset glob, each file's SHA-256), so a later build asks GitHub nothing for
+them. One lock serves every recipe of its folder. A build adds what the lock
+lacks and drops what the recipe no longer uses; `--locked` stops instead. A
+recipe that is not a file, from stdin or `<(sops -d …)`, needs
+`--lock-as NAME`, its name in the lock of the working directory. The NAND's
+sources are not locked.
+
 The card's and the drive's files are downloaded, checked and placed before the
 NAND build. Files are streamed to disk rather than held in memory, so a
 multi-gigabyte release works. Open Shop Channel only serves the latest version of each app, so recipes
