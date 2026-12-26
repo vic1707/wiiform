@@ -14,8 +14,8 @@ operation succeeds.
 ## Build from a checkout
 
 Install the pinned tools and build from the repository root. The card's and
-the drive's files are built by parmentier, which must be checked out next to
-this repository, as `../parmentier`.
+the drive's files are built by
+[parmentier](https://github.com/vic1707/parmentier), taken from crates.io.
 
 ```sh
 mise install
@@ -145,7 +145,7 @@ build. To reuse verified downloads across builds, set `WIIFORM_CACHE` to a
 directory; online builds create it. It holds the Nintendo titles, only files
 that pass Wii title signature and content checks, and in `parmentier/` the
 card's and the drive's verified downloads (a
-[parmentier](../parmentier) cache). For repeatable offline builds (including CI),
+[parmentier](https://github.com/vic1707/parmentier) cache). For repeatable offline builds (including CI),
 also set `WIIFORM_NUS_OFFLINE=1`: a Nintendo title missing from the cache then
 fails the build.
 
@@ -384,7 +384,7 @@ usb:
         "*/rvloader/**": /rvloader/
 ```
 
-`sd` and `usb` are [parmentier](../parmentier) targets: its README describes
+`sd` and `usb` are [parmentier](https://github.com/vic1707/parmentier) targets: its README describes
 their keys in full. In short:
 
 - **`profile`:** `fat32`, the filesystem libfat reads. Paths are compared
