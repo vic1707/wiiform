@@ -2,6 +2,7 @@
 # `mise run licenses` gathers their texts from. A crate under any other
 # license fails the task, and with it CI.
 accepted = [
+  "0BSD",
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
   "BSD-2-Clause",

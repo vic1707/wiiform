@@ -8,10 +8,10 @@
       "$ref": "#/$defs/Nand"
     },
     "sd": {
-      "description": "Files for the SD card, published in sd/ next to nand.bin and keys.bin.",
+      "description": "Files for the SD card, published in sd/ next to nand.bin and keys.bin:\na parmentier target, with `apps` and `bootmii`.",
       "anyOf": [
         {
-          "$ref": "#/$defs/SdDevice"
+          "$ref": "#/$defs/Target2"
         },
         {
           "type": "null"
@@ -19,10 +19,10 @@
       ]
     },
     "usb": {
-      "description": "Files for a USB drive, published in usb/.",
+      "description": "Files for a USB drive, published in usb/: a parmentier target, with\n`apps` and `rvloader`.",
       "anyOf": [
         {
-          "$ref": "#/$defs/UsbDevice"
+          "$ref": "#/$defs/Target3"
         },
         {
           "type": "null"
@@ -36,25 +36,72 @@
   ],
   "$defs": {
     "App": {
-      "description": "A Homebrew Channel app. From an archive, its folder holding boot.dol or\nboot.elf becomes apps/<name>/, unless `folder` names another.",
+      "description": "A package: a main source and its placement, extra files, and hooks.\nPackages are placed in the order written. Keys of your own, which\nparmentier ignores, start with `x-`, such as the version a package holds.",
       "type": "object",
       "properties": {
-        "folder": {
-          "description": "The archive folder that becomes the app's folder, for an archive holding\nseveral apps or more than one. Without it, the archive must hold exactly\none folder with boot.dol or boot.elf, and nothing outside it.",
+        "check": {
+          "description": "A read-only Luau hook run last; error(msg) stops the build.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Folder"
+              "$ref": "#/$defs/Hook"
             },
             {
               "type": "null"
             }
           ]
         },
-        "sha256": {
-          "description": "SHA-256 of the exact archive, checked when given. Required for a url,\nand for a GitHub release asset whose release states none.",
+        "collisions": {
+          "description": "The collision policy for this package's files, instead of the target's.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Sha256"
+              "$ref": "#/$defs/Collisions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "files": {
+          "description": "More files the package owns, by the path each is placed at.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/One"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/RelativePath"
+          }
+        },
+        "folder": {
+          "description": "The archive's folder that becomes the app's folder, for an archive\nholding several apps. Without it, the archive must hold exactly one\nfolder with boot.dol or boot.elf, and nothing outside it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FolderGlob"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "post": {
+          "description": "A Luau hook run once every package is placed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Hook"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "x-version": {
+          "description": "Your version of the package, such as 1.1.5, which `parm diff` and\n`parm sync` show.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackageVersion"
             },
             {
               "type": "null"
@@ -62,18 +109,114 @@
           ]
         }
       },
-      "if": {
-        "required": [
-          "url"
-        ]
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "path"
+              ]
+            },
+            {
+              "required": [
+                "url"
+              ]
+            },
+            {
+              "required": [
+                "inline"
+              ]
+            },
+            {
+              "required": [
+                "inline_b64"
+              ]
+            },
+            {
+              "required": [
+                "inline_xz"
+              ]
+            },
+            {
+              "required": [
+                "github"
+              ]
+            },
+            {
+              "required": [
+                "github_file"
+              ]
+            },
+            {
+              "required": [
+                "google_drive"
+              ]
+            },
+            {
+              "required": [
+                "github_tree"
+              ]
+            },
+            {
+              "required": [
+                "files"
+              ]
+            },
+            {
+              "required": [
+                "post"
+              ]
+            },
+            {
+              "required": [
+                "check"
+              ]
+            }
+          ]
+        }
+      ],
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Archive"
+        },
+        true
+      ],
+      "patternProperties": {
+        "^x-": true
       },
+      "unevaluatedProperties": false
+    },
+    "Archive": {
+      "description": "A source a Generator places with its own rule, such as an app's archive:\nany source but inline text, without a placement.",
       "oneOf": [
         {
-          "description": "Local archive, relative to the recipe.",
+          "description": "A local file, relative to the recipe's folder.",
           "type": "object",
           "properties": {
             "path": {
-              "type": "string"
+              "$ref": "#/$defs/LocalPath"
+            },
+            "sha256": {
+              "description": "Checked when given.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Sha2562"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transform": {
+              "description": "A Luau hook run on the archive's listing.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -81,37 +224,69 @@
           ]
         },
         {
-          "description": "HTTPS URL of the archive.",
+          "description": "An HTTPS download, which nothing but its SHA-256 vouches for.",
           "type": "object",
           "properties": {
+            "sha256": {
+              "$ref": "#/$defs/Sha2562"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "url": {
-              "type": "string"
+              "$ref": "#/$defs/HttpsUrl"
             }
           },
           "required": [
-            "url"
+            "url",
+            "sha256"
           ]
         },
         {
-          "description": "The archive itself, base64-encoded.",
+          "description": "The file itself, base64-encoded.",
           "type": "object",
           "properties": {
-            "inline": {
-              "type": "string",
-              "contentEncoding": "base64"
+            "inline_b64": {
+              "$ref": "#/$defs/Base64"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
-            "inline"
+            "inline_b64"
           ]
         },
         {
-          "description": "The archive xz-compressed, then base64-encoded; sha256 is the\ndecompressed archive's.",
+          "description": "The file xz-compressed, then base64-encoded (xz -c FILE | base64).",
           "type": "object",
           "properties": {
             "inline_xz": {
-              "type": "string",
-              "contentEncoding": "base64"
+              "$ref": "#/$defs/Base64"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -119,11 +294,31 @@
           ]
         },
         {
-          "description": "An archive attached to a tagged GitHub release.",
+          "description": "An asset of a tagged GitHub release.",
           "type": "object",
           "properties": {
             "github": {
-              "$ref": "#/$defs/GithubAsset"
+              "$ref": "#/$defs/GithubAsset2"
+            },
+            "sha256": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Sha2562"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -131,11 +326,31 @@
           ]
         },
         {
-          "description": "An archive in a GitHub repository at a commit; sha256 is optional.",
+          "description": "A file of a GitHub repository at a commit, checked against the commit.",
           "type": "object",
           "properties": {
             "github_file": {
-              "$ref": "#/$defs/GithubFile"
+              "$ref": "#/$defs/GithubFile2"
+            },
+            "sha256": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Sha2562"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -143,27 +358,62 @@
           ]
         },
         {
-          "description": "Loose files instead of an archive, by path inside the app folder.",
+          "description": "A file shared on Google Drive, which nothing but its SHA-256 vouches for.",
           "type": "object",
           "properties": {
-            "files": {
-              "type": "object",
-              "additionalProperties": {
-                "$ref": "#/$defs/LooseFile"
-              }
+            "google_drive": {
+              "$ref": "#/$defs/DriveId"
+            },
+            "sha256": {
+              "$ref": "#/$defs/Sha2562"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
-            "files"
+            "google_drive",
+            "sha256"
+          ]
+        },
+        {
+          "description": "The files of a GitHub repository at a commit that a glob matches.",
+          "type": "object",
+          "properties": {
+            "github_tree": {
+              "$ref": "#/$defs/GithubTree"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "github_tree"
           ]
         }
-      ],
-      "then": {
-        "required": [
-          "sha256"
-        ]
+      ]
+    },
+    "ArchivePath": {
+      "description": "A file's path inside the archive, as the archive lists it, such as\nuneoboot.dol or apps/x/boot.dol. It is read as a tree path, so it can\nnever leave the tree.",
+      "type": "string",
+      "not": {
+        "pattern": "(^|/)\\.{1,2}(/|$)|^[A-Za-z]:"
       },
-      "unevaluatedProperties": false
+      "pattern": "^[^/\\\\]+(/[^/\\\\]+)*$"
     },
     "Aspect": {
       "description": "Screen aspect ratio.",
@@ -172,6 +422,11 @@
         "4:3",
         "16:9"
       ]
+    },
+    "AssetPattern": {
+      "description": "The asset's file name, or a glob (*, ?, [...], {a,b}) that must match\nexactly one asset of the release.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._+*?\\[\\]{},!-]+$"
     },
     "Autoboot": {
       "description": "Priiloader autoboot selection.",
@@ -211,6 +466,11 @@
       ],
       "maximum": 255,
       "minimum": 0
+    },
+    "Base64": {
+      "description": "Bytes written in the recipe as base64. Whitespace is ignored.",
+      "type": "string",
+      "contentEncoding": "base64"
     },
     "Bootmii": {
       "description": "Install BootMii as IOS (IOS254) from the seed, which holds it when its backup\nwas taken after the HackMii Installer put BootMii on the console. BootMii\nitself runs from the SD card's /bootmii/ folder: add those files under `sd`.\nThe Homebrew Channel (\"Launch BootMii\") and Priiloader start it.",
@@ -281,157 +541,15 @@
         "progressive"
       ]
     },
-    "Bundle": {
-      "description": "A file or archive placed from the device's root.",
-      "type": "object",
-      "properties": {
-        "sha256": {
-          "description": "SHA-256 of the exact file, checked when given. Required for a url, and\nfor a GitHub release asset whose release states none.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Sha256"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "allOf": [
-        {
-          "oneOf": [
-            {
-              "description": "Local path, relative to the recipe.",
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "path"
-              ]
-            },
-            {
-              "description": "HTTPS URL of the raw file.",
-              "type": "object",
-              "properties": {
-                "url": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "url"
-              ]
-            },
-            {
-              "description": "The file itself, base64-encoded.",
-              "type": "object",
-              "properties": {
-                "inline": {
-                  "type": "string",
-                  "contentEncoding": "base64"
-                }
-              },
-              "required": [
-                "inline"
-              ]
-            },
-            {
-              "description": "The file xz-compressed, then base64-encoded. Its sha256 is the\ndecompressed file's.",
-              "type": "object",
-              "properties": {
-                "inline_xz": {
-                  "type": "string",
-                  "contentEncoding": "base64"
-                }
-              },
-              "required": [
-                "inline_xz"
-              ]
-            },
-            {
-              "description": "An asset of a tagged GitHub release.",
-              "type": "object",
-              "properties": {
-                "github": {
-                  "$ref": "#/$defs/GithubAsset"
-                }
-              },
-              "required": [
-                "github"
-              ]
-            },
-            {
-              "description": "A file of a GitHub repository at a commit. The download is checked\nagainst the file the commit records, so sha256 is optional.",
-              "type": "object",
-              "properties": {
-                "github_file": {
-                  "$ref": "#/$defs/GithubFile"
-                }
-              },
-              "required": [
-                "github_file"
-              ]
-            }
-          ]
-        },
-        {
-          "oneOf": [
-            {
-              "description": "Unpack the whole archive (zip or RAR) into this directory.",
-              "type": "object",
-              "properties": {
-                "unpack": {
-                  "$ref": "#/$defs/CardPath"
-                }
-              },
-              "required": [
-                "unpack"
-              ]
-            },
-            {
-              "description": "Unpack the chosen archive files: see `Extract`.",
-              "type": "object",
-              "properties": {
-                "extract": {
-                  "$ref": "#/$defs/Extract"
-                }
-              },
-              "required": [
-                "extract"
-              ]
-            },
-            {
-              "description": "Copy the file to this path.",
-              "type": "object",
-              "properties": {
-                "to": {
-                  "$ref": "#/$defs/CardPath"
-                }
-              },
-              "required": [
-                "to"
-              ]
-            }
-          ]
-        }
-      ],
-      "if": {
-        "required": [
-          "url"
-        ]
-      },
-      "then": {
-        "required": [
-          "sha256"
-        ]
-      },
-      "unevaluatedProperties": false
+    "Branch": {
+      "description": "A branch the commit must be on, such as master.",
+      "type": "string",
+      "pattern": "^[^/\\s]+(/[^/\\s]+)*$"
     },
-    "CardPath": {
-      "description": "A path on the SD card, relative to its root. A leading / is accepted and\nmeans the root; empty, `.` and `..` components are not.",
-      "type": "string"
+    "CardGlob": {
+      "description": "A glob over the card's paths, from its root, such as `/Nintendo` or\n`/**/._*`. `*` stays within a folder; `**` crosses folders. A glob that\nmatches a folder covers everything in it.",
+      "type": "string",
+      "pattern": "^/[^\\\\]+$"
     },
     "Channel": {
       "description": "A channel WAD to install when its title is absent, or to verify when it is\npresent: a channel, a Virtual Console or WiiWare title, or an app channel.",
@@ -664,8 +782,33 @@
       },
       "unevaluatedProperties": false
     },
+    "Collisions": {
+      "description": "What happens when two packages place the same path.",
+      "oneOf": [
+        {
+          "description": "The later package's file replaces the earlier one's.",
+          "type": "string",
+          "const": "overwrite"
+        },
+        {
+          "description": "The earlier package's file stays.",
+          "type": "string",
+          "const": "keep_first"
+        },
+        {
+          "description": "Two different files at one path stop the build.",
+          "type": "string",
+          "const": "error"
+        }
+      ]
+    },
     "Commit": {
       "description": "A commit's full hash.",
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{40}$"
+    },
+    "Commit2": {
+      "description": "The commit's full 40-digit hash: a branch, tag or short hash could move.",
       "type": "string",
       "pattern": "^[0-9a-fA-F]{40}$"
     },
@@ -742,6 +885,14 @@
         "GB"
       ]
     },
+    "DirPath": {
+      "description": "A folder in the tree, such as /switch/ or / for the root. Names are never\nempty, . or ..",
+      "type": "string",
+      "not": {
+        "pattern": "(^|/)\\.{1,2}(/|$)"
+      },
+      "pattern": "^/?([^/\\\\]+(/[^/\\\\]+)*/?)?$"
+    },
     "DiscIos": {
       "description": "The IOS that runs disc games, which must hold a cIOS: at most one hack.",
       "oneOf": [
@@ -789,29 +940,57 @@
       },
       "additionalProperties": false
     },
+    "DriveId": {
+      "description": "A Google Drive file's id: the part after /file/d/ in its link, such as\n1IAOjlMG0AE7Gq8tiint5nRJvBG5FHPCP.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{10,}$"
+    },
     "Extract": {
-      "description": "Which archive files go where. Each key is a glob over paths inside the\narchive (`*`, `**`, `?`, `[…]`, `{a,b}`); each value a directory. A matching\nfile loses the folders the glob names before its `**` (or all of them\nwithout one) and keeps the rest: with `\"*/data/**\": /data/`,\n`pkg-1.0/data/x/y` lands at `/data/x/y`. Files no glob matches are left out;\na glob matching nothing, or a file matching two, is an error.",
+      "description": "Globs over the archive's paths (*, **, ?, [...], {a,b}; * stops at /),\neach to a folder. A matching file loses the folders its glob names before\n** (or all of them without one). Files no glob matches are left out; a glob\nmatching nothing, or a file matching two, is an error.",
       "type": "object",
       "additionalProperties": {
-        "$ref": "#/$defs/CardPath"
+        "$ref": "#/$defs/DirPath"
+      },
+      "minProperties": 1,
+      "propertyNames": {
+        "not": {
+          "pattern": "^/"
+        }
       }
     },
-    "Folder": {
-      "description": "A glob over the archive's folders (`*`, `**`, `?`, `[…]`, `{a,b}`; `*`\nstops at `/`) that must match exactly one, such as `\"*/wii/gcmm-dark\"`.\nThat folder's files become apps/<name>/; the rest of the archive is left out.",
-      "type": "string"
+    "FilePath": {
+      "description": "A file's path in the tree, such as /bootloader/hekate_ipl.ini. A leading /\nmeans the root. Names are never empty, . or ..",
+      "type": "string",
+      "not": {
+        "pattern": "(^|/)\\.{1,2}(/|$)"
+      },
+      "pattern": "^/?[^/\\\\]+(/[^/\\\\]+)*$"
     },
-    "GcCards": {
-      "description": "Memory cards built from `.gci` saves, keyed by the game's four-character\nID. Each game gets its own card, holding the files listed for it.",
+    "Folder": {
+      "description": "One folder of an archive, chosen by a glob, whose contents go to `to`.",
       "type": "object",
-      "additionalProperties": false,
-      "minProperties": 1,
-      "patternProperties": {
-        "^[A-Z0-9]{4}$": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Pinned"
-          }
+      "properties": {
+        "from": {
+          "description": "A glob over the archive's folders that must match exactly one, such as\n\"*/apps/project+\".",
+          "$ref": "#/$defs/FolderGlob"
+        },
+        "to": {
+          "description": "The folder its contents go to.",
+          "$ref": "#/$defs/DirPath"
         }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "FolderGlob": {
+      "description": "A glob over the archive's folders (* stops at /) that must match exactly one.",
+      "type": "string",
+      "minLength": 1,
+      "not": {
+        "pattern": "^/"
       }
     },
     "GithubAsset": {
@@ -829,6 +1008,30 @@
         "tag": {
           "description": "Release tag, such as v4.0-r1283.",
           "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "tag",
+        "asset"
+      ]
+    },
+    "GithubAsset2": {
+      "description": "An asset of a tagged GitHub release.",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "description": "The asset's name, or a glob matching exactly one asset, such as\n\"atmosphere-*+hbmenu-3.6.1.zip\".",
+          "$ref": "#/$defs/AssetPattern"
+        },
+        "repo": {
+          "description": "Repository as owner/name, such as Atmosphere-NX/Atmosphere.",
+          "$ref": "#/$defs/RepoName"
+        },
+        "tag": {
+          "description": "The release's exact tag, such as 1.12.3, or `latest`, or a version\nrange such as ^1.12, which the lock pins.",
+          "$ref": "#/$defs/TagRequest"
         }
       },
       "additionalProperties": false,
@@ -860,6 +1063,65 @@
         "repo": {
           "description": "Repository as owner/name, such as FIX94/Nintendont.",
           "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "commit",
+        "path"
+      ]
+    },
+    "GithubFile2": {
+      "description": "A file of a GitHub repository at a commit. The download is checked\nagainst the file the commit records.",
+      "type": "object",
+      "properties": {
+        "branch": {
+          "description": "A branch the commit must be on, checked with one more request. The file\nstill comes from the commit.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Branch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commit": {
+          "description": "The commit's full 40-digit hash.",
+          "$ref": "#/$defs/Commit2"
+        },
+        "path": {
+          "description": "The file's path in the repository, as the repository lists it.",
+          "$ref": "#/$defs/RepoPath"
+        },
+        "repo": {
+          "description": "Repository as owner/name, such as FIX94/Nintendont.",
+          "$ref": "#/$defs/RepoName"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "commit",
+        "path"
+      ]
+    },
+    "GithubTree": {
+      "description": "The files of a GitHub repository at a commit that a glob matches, read\nas an archive whose paths are the repository's. Each download is checked\nagainst the file the commit records.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The commit's full 40-digit hash.",
+          "$ref": "#/$defs/Commit2"
+        },
+        "path": {
+          "description": "The files to take: a glob over their paths in the repository.",
+          "$ref": "#/$defs/TreeGlob"
+        },
+        "repo": {
+          "description": "Repository as owner/name, such as masagrator/FPSLocker-Warehouse.",
+          "$ref": "#/$defs/RepoName"
         }
       },
       "additionalProperties": false,
@@ -1021,6 +1283,39 @@
         }
       ]
     },
+    "Hook": {
+      "description": "A Luau script: its text, or {path: FILE} for a file beside the recipe.",
+      "anyOf": [
+        {
+          "description": "The script, written in the recipe.",
+          "$ref": "#/$defs/Script"
+        },
+        {
+          "description": "A local file holding the script, relative to the recipe.",
+          "$ref": "#/$defs/HookFile"
+        }
+      ]
+    },
+    "HookFile": {
+      "description": "A local file holding a hook's script.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Relative to the recipe's folder.",
+          "$ref": "#/$defs/LocalPath"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ]
+    },
+    "HttpsUrl": {
+      "description": "An HTTPS URL, with no user, password or fragment. The only way to make\none checks it, so code that holds one never checks again.",
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://[^@#/]+(/[^#]*)?$"
+    },
     "Ios": {
       "description": "A Nintendo IOS downloaded from NUS. An identical installed IOS is only\nverified; another version in the slot stops the build.",
       "type": "object",
@@ -1062,109 +1357,10 @@
         "nl"
       ]
     },
-    "LooseFile": {
-      "description": "One loose file of an app.",
-      "type": "object",
-      "properties": {
-        "sha256": {
-          "description": "SHA-256 of the exact file, checked when given. Required for a url, and\nfor a GitHub release asset whose release states none.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Sha256"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "if": {
-        "required": [
-          "url"
-        ]
-      },
-      "oneOf": [
-        {
-          "description": "Local path, relative to the recipe.",
-          "type": "object",
-          "properties": {
-            "path": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "path"
-          ]
-        },
-        {
-          "description": "HTTPS URL of the raw file.",
-          "type": "object",
-          "properties": {
-            "url": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "url"
-          ]
-        },
-        {
-          "description": "The file itself, base64-encoded.",
-          "type": "object",
-          "properties": {
-            "inline": {
-              "type": "string",
-              "contentEncoding": "base64"
-            }
-          },
-          "required": [
-            "inline"
-          ]
-        },
-        {
-          "description": "The file xz-compressed, then base64-encoded. Its sha256 is the\ndecompressed file's.",
-          "type": "object",
-          "properties": {
-            "inline_xz": {
-              "type": "string",
-              "contentEncoding": "base64"
-            }
-          },
-          "required": [
-            "inline_xz"
-          ]
-        },
-        {
-          "description": "An asset of a tagged GitHub release.",
-          "type": "object",
-          "properties": {
-            "github": {
-              "$ref": "#/$defs/GithubAsset"
-            }
-          },
-          "required": [
-            "github"
-          ]
-        },
-        {
-          "description": "A file of a GitHub repository at a commit. The download is checked\nagainst the file the commit records, so sha256 is optional.",
-          "type": "object",
-          "properties": {
-            "github_file": {
-              "$ref": "#/$defs/GithubFile"
-            }
-          },
-          "required": [
-            "github_file"
-          ]
-        }
-      ],
-      "then": {
-        "required": [
-          "sha256"
-        ]
-      },
-      "unevaluatedProperties": false
+    "LocalPath": {
+      "description": "A file on the building machine, relative to the recipe's folder.",
+      "type": "string",
+      "minLength": 1
     },
     "LooseFiles": {
       "description": "A save as loose files.",
@@ -1182,6 +1378,283 @@
       "additionalProperties": false,
       "required": [
         "archive"
+      ]
+    },
+    "LooseFiles2": {
+      "description": "A save as loose files.",
+      "type": "object",
+      "properties": {
+        "archive": {
+          "description": "An archive (zip or RAR) of the save's files: the folder holding\nbanner.bin becomes the save's data folder. Files and folders get\nread-write access for the owner, group and others.",
+          "$ref": "#/$defs/One"
+        },
+        "title_type": {
+          "description": "The game's title type, which a data.bin records but loose files do not:\n`disc` (00010000, most games) or `game_channel` (00010004, games with a\nNAND channel such as Mario Kart Wii). Defaults to `disc`.",
+          "$ref": "#/$defs/TitleType"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "archive"
+      ]
+    },
+    "Main": {
+      "description": "A package's main source, with its options and its placement.",
+      "oneOf": [
+        {
+          "description": "A local file, relative to the recipe's folder.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/LocalPath"
+            },
+            "sha256": {
+              "description": "Checked when given.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Sha2562"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transform": {
+              "description": "A Luau hook run on the file once it is fetched and checked.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "$ref": "#/$defs/Placement",
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "description": "An HTTPS download, which nothing but its SHA-256 vouches for.",
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "$ref": "#/$defs/Sha2562"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "url": {
+              "$ref": "#/$defs/HttpsUrl"
+            }
+          },
+          "$ref": "#/$defs/Placement",
+          "required": [
+            "url",
+            "sha256"
+          ]
+        },
+        {
+          "description": "UTF-8 text. YAML's |, |- and |+ choose its trailing newlines. Text is\nnever an archive: it only goes `to` a file.",
+          "type": "object",
+          "properties": {
+            "inline": {
+              "type": "string"
+            },
+            "newline": {
+              "description": "How the text's lines end: lf (default) or crlf.",
+              "$ref": "#/$defs/Newline"
+            },
+            "to": {
+              "$ref": "#/$defs/FilePath"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "inline",
+            "to"
+          ]
+        },
+        {
+          "description": "The file itself, base64-encoded.",
+          "type": "object",
+          "properties": {
+            "inline_b64": {
+              "$ref": "#/$defs/Base64"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "$ref": "#/$defs/Placement",
+          "required": [
+            "inline_b64"
+          ]
+        },
+        {
+          "description": "The file xz-compressed, then base64-encoded (xz -c FILE | base64).",
+          "type": "object",
+          "properties": {
+            "inline_xz": {
+              "$ref": "#/$defs/Base64"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "$ref": "#/$defs/Placement",
+          "required": [
+            "inline_xz"
+          ]
+        },
+        {
+          "description": "An asset of a tagged GitHub release. sha256 is required when the\nrelease publishes no digest, and to build offline.",
+          "type": "object",
+          "properties": {
+            "github": {
+              "$ref": "#/$defs/GithubAsset2"
+            },
+            "sha256": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Sha2562"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "$ref": "#/$defs/Placement",
+          "required": [
+            "github"
+          ]
+        },
+        {
+          "description": "A file of a GitHub repository at a commit, checked against the commit.",
+          "type": "object",
+          "properties": {
+            "github_file": {
+              "$ref": "#/$defs/GithubFile2"
+            },
+            "sha256": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Sha2562"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "$ref": "#/$defs/Placement",
+          "required": [
+            "github_file"
+          ]
+        },
+        {
+          "description": "A file shared on Google Drive, which nothing but its SHA-256 vouches for.",
+          "type": "object",
+          "properties": {
+            "google_drive": {
+              "$ref": "#/$defs/DriveId"
+            },
+            "sha256": {
+              "$ref": "#/$defs/Sha2562"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "$ref": "#/$defs/Placement",
+          "required": [
+            "google_drive",
+            "sha256"
+          ]
+        },
+        {
+          "description": "The files of a GitHub repository at a commit that a glob matches,\nplaced as an archive's: each is checked against the commit.",
+          "type": "object",
+          "properties": {
+            "github_tree": {
+              "$ref": "#/$defs/GithubTree"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "$ref": "#/$defs/Placement",
+          "required": [
+            "github_tree"
+          ]
+        }
       ]
     },
     "Menu": {
@@ -1212,6 +1685,11 @@
         "sd",
         "usb"
       ]
+    },
+    "Name": {
+      "description": "A target or package name: lower-case ASCII letters, digits, `-`, `_` and\n`+`, starting with a letter or digit, at most 64 of them.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_+-]{0,63}$"
     },
     "Nand": {
       "description": "The NAND image: stock menu, then everything installed on top of it.",
@@ -1660,11 +2138,283 @@
         "menu"
       ]
     },
+    "Newline": {
+      "description": "How an `inline` file's lines end.",
+      "oneOf": [
+        {
+          "description": "`\\n`, as YAML reads it.",
+          "type": "string",
+          "const": "lf"
+        },
+        {
+          "description": "`\\r\\n`: every `\\n` becomes `\\r\\n`.",
+          "type": "string",
+          "const": "crlf"
+        }
+      ]
+    },
     "Nickname": {
       "description": "Console nickname with 1–10 BMP letters, numbers, or spaces, including a letter or number.",
       "type": "string",
       "maxLength": 10,
       "minLength": 1
+    },
+    "One": {
+      "description": "Exactly one of `T`'s variants.",
+      "$ref": "#/$defs/Source"
+    },
+    "Package": {
+      "description": "A package: a main source and its placement, extra files, and hooks.\nPackages are placed in the order written. Keys of your own, which\nparmentier ignores, start with `x-`, such as the version a package holds.",
+      "type": "object",
+      "properties": {
+        "check": {
+          "description": "A read-only Luau hook run last; error(msg) stops the build.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Hook"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "collisions": {
+          "description": "The collision policy for this package's files, instead of the target's.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Collisions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "files": {
+          "description": "More files the package owns, by the path each is placed at.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/One"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/FilePath"
+          }
+        },
+        "post": {
+          "description": "A Luau hook run once every package is placed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Hook"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "x-version": {
+          "description": "Your version of the package, such as 1.1.5, which `parm diff` and\n`parm sync` show.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackageVersion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "path"
+              ]
+            },
+            {
+              "required": [
+                "url"
+              ]
+            },
+            {
+              "required": [
+                "inline"
+              ]
+            },
+            {
+              "required": [
+                "inline_b64"
+              ]
+            },
+            {
+              "required": [
+                "inline_xz"
+              ]
+            },
+            {
+              "required": [
+                "github"
+              ]
+            },
+            {
+              "required": [
+                "github_file"
+              ]
+            },
+            {
+              "required": [
+                "google_drive"
+              ]
+            },
+            {
+              "required": [
+                "github_tree"
+              ]
+            },
+            {
+              "required": [
+                "files"
+              ]
+            },
+            {
+              "required": [
+                "post"
+              ]
+            },
+            {
+              "required": [
+                "check"
+              ]
+            }
+          ]
+        }
+      ],
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Main"
+        },
+        true
+      ],
+      "patternProperties": {
+        "^x-": true
+      },
+      "unevaluatedProperties": false
+    },
+    "PackageVersion": {
+      "description": "A package's version as written: text, or a number such as 2.1.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        }
+      ]
+    },
+    "Part": {
+      "description": "A named group of a target's packages, which go in the target's tree. It\ntakes the target's profile and `collisions`. Keys of your own start with\n`x-`.",
+      "type": "object",
+      "properties": {
+        "apps": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/App"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "bootmii": {
+          "$ref": "#/$defs/BootmiiIni"
+        },
+        "packages": {
+          "description": "The packages, by name, placed in the order written. Their names differ\nfrom those of the target's other packages.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Package"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "packages"
+          ]
+        },
+        {
+          "required": [
+            "apps"
+          ]
+        },
+        {
+          "required": [
+            "bootmii"
+          ]
+        }
+      ],
+      "patternProperties": {
+        "^x-": true
+      },
+      "unevaluatedProperties": false
+    },
+    "Part2": {
+      "description": "A named group of a target's packages, which go in the target's tree. It\ntakes the target's profile and `collisions`. Keys of your own start with\n`x-`.",
+      "type": "object",
+      "properties": {
+        "apps": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/App"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "packages": {
+          "description": "The packages, by name, placed in the order written. Their names differ\nfrom those of the target's other packages.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Package"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "rvloader": {
+          "$ref": "#/$defs/RvloaderSettings"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "packages"
+          ]
+        },
+        {
+          "required": [
+            "apps"
+          ]
+        },
+        {
+          "required": [
+            "rvloader"
+          ]
+        }
+      ],
+      "patternProperties": {
+        "^x-": true
+      },
+      "unevaluatedProperties": false
     },
     "PassphraseInput": {
       "description": "Where a passphrase comes from.",
@@ -1807,6 +2557,70 @@
         ]
       },
       "unevaluatedProperties": false
+    },
+    "Placement": {
+      "description": "Where a package's main source goes.",
+      "oneOf": [
+        {
+          "description": "Copy the file, or one `member` of the archive, to this path.",
+          "type": "object",
+          "properties": {
+            "member": {
+              "description": "The one file to take from the archive, by its path in the archive.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ArchivePath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "to": {
+              "$ref": "#/$defs/FilePath"
+            }
+          },
+          "required": [
+            "to"
+          ]
+        },
+        {
+          "description": "Unpack the whole archive (zip, RAR or 7z) into this folder; / for the root.",
+          "type": "object",
+          "properties": {
+            "unpack": {
+              "$ref": "#/$defs/DirPath"
+            }
+          },
+          "required": [
+            "unpack"
+          ]
+        },
+        {
+          "description": "Place the archive's files chosen by globs.",
+          "type": "object",
+          "properties": {
+            "extract": {
+              "$ref": "#/$defs/Extract"
+            }
+          },
+          "required": [
+            "extract"
+          ]
+        },
+        {
+          "description": "Place one folder of the archive, chosen by a glob.",
+          "type": "object",
+          "properties": {
+            "folder": {
+              "$ref": "#/$defs/Folder"
+            }
+          },
+          "required": [
+            "folder"
+          ]
+        }
+      ]
     },
     "Priiloader": {
       "description": "Complete Priiloader configuration. Applying it writes every setting and\nhack state, replacing what the NAND holds; omitted values use the pinned\n0.10.0 defaults.",
@@ -2021,6 +2835,34 @@
         "security"
       ]
     },
+    "Profile2": {
+      "description": "The filesystem a tree is for.",
+      "oneOf": [
+        {
+          "description": "FAT32: case ignored, no file of 4 GiB or more, DOS's characters and names refused.",
+          "type": "string",
+          "const": "fat32"
+        },
+        {
+          "description": "exFAT: case ignored, DOS's characters and names refused, no practical size limit.",
+          "type": "string",
+          "const": "exfat"
+        },
+        {
+          "description": "A POSIX filesystem: case kept, any name but `/` and NUL.",
+          "type": "string",
+          "const": "posix"
+        }
+      ]
+    },
+    "RelativePath": {
+      "description": "A file's path below a package's folder, such as boot.dol: no leading /.\nNames are never empty, . or ..",
+      "type": "string",
+      "not": {
+        "pattern": "(^|/)\\.{1,2}(/|$)"
+      },
+      "pattern": "^[^/\\\\]+(/[^/\\\\]+)*$"
+    },
     "RemovableChannel": {
       "description": "A stock channel that `remove` can take off the image.",
       "oneOf": [
@@ -2045,6 +2887,19 @@
           "const": "photo-channel"
         }
       ]
+    },
+    "RepoName": {
+      "description": "A GitHub repository as owner/name, such as CTCaer/hekate.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._+-]+/[A-Za-z0-9._+-]+$"
+    },
+    "RepoPath": {
+      "description": "A file's path in the repository, as the repository lists it, such as\nloader/loader.dol.",
+      "type": "string",
+      "not": {
+        "pattern": "(^|/)\\.{1,2}(/|$)"
+      },
+      "pattern": "^[^/]+(/[^/]+)*$"
     },
     "ReturnTo": {
       "description": "Priiloader return destination.",
@@ -2338,25 +3193,34 @@
       "properties": {
         "gc": {
           "description": "GameCube saves: each game's .gci files, keyed by its four-character ID,\ngathered into the 59-block memory card Nintendont reads,\n/saves/<ID>.raw.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/GcCards"
-            },
-            {
-              "type": "null"
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "minProperties": 1,
+          "patternProperties": {
+            "^[A-Z0-9]{4}$": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/One"
+              }
             }
-          ]
+          }
         },
         "wii": {
           "description": "Wii disc game saves, keyed by the six-character disc ID, written to\n/rvloader/Hiidra/emunand/title/<type>/<game>/data/. RVLoader reads\nthem when the game's `usb_saves` is on. The title also gets the empty\ncontent/ folder and /rvloader/Hiidra/emunand/ticket/<type>/, as\nRVLoader makes them for a title it creates.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/WiiSaves"
-            },
-            {
-              "type": "null"
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "minProperties": 1,
+          "patternProperties": {
+            "^[A-Z0-9]{6}$": {
+              "$ref": "#/$defs/SaveFile2"
             }
-          ]
+          }
         }
       },
       "additionalProperties": false
@@ -2476,37 +3340,41 @@
         }
       ]
     },
-    "SdDevice": {
-      "description": "The `sd` mapping as the schema shows it. The parser reads the same keys.",
-      "type": "object",
-      "properties": {
-        "apps": {
-          "description": "Homebrew apps. Each key is the folder apps/<key>/ the app goes in.",
+    "SaveFile2": {
+      "description": "A Wii save, as a recipe gives it.",
+      "oneOf": [
+        {
+          "description": "data.bin, the file the Wii Menu's Data Management copies to an SD card\n(private/wii/title/<4 characters>/data.bin). Its files keep the access\nit records.",
           "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/App"
-          }
-        },
-        "bootmii": {
-          "description": "BootMii's settings, written to /bootmii/bootmii.ini. BootMii reads that\nfile from the SD card only, so this key belongs under `sd`.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/BootmiiIni"
-            },
-            {
-              "type": "null"
+          "properties": {
+            "data_bin": {
+              "$ref": "#/$defs/One"
             }
+          },
+          "additionalProperties": false,
+          "required": [
+            "data_bin"
           ]
         },
-        "bundles": {
-          "description": "Anything else, placed from the card's root: packages spanning several\nroot folders, single files, covers.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Bundle"
-          }
+        {
+          "description": "The save's files: an archive, and the game's title type.",
+          "type": "object",
+          "properties": {
+            "files": {
+              "$ref": "#/$defs/LooseFiles2"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "files"
+          ]
         }
-      },
-      "additionalProperties": false
+      ]
+    },
+    "Script": {
+      "description": "A hook's Luau text.",
+      "type": "string",
+      "minLength": 1
     },
     "Security": {
       "description": "The security of a Wi-Fi network. Only these two are written.",
@@ -2576,6 +3444,11 @@
       "minLength": 64,
       "pattern": "^[0-9a-fA-F]{64}$"
     },
+    "Sha2562": {
+      "description": "SHA-256 of the exact file, as 64 hex digits.",
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$"
+    },
     "ShutdownTo": {
       "description": "Priiloader shutdown destination.",
       "type": "string",
@@ -2597,6 +3470,311 @@
       ],
       "maximum": 255,
       "minimum": 0
+    },
+    "Source": {
+      "description": "A file of a package's `files`, placed at its key: a source, or one\n`member` of an archive source.",
+      "anyOf": [
+        {
+          "description": "A local file, relative to the recipe's folder.",
+          "type": "object",
+          "properties": {
+            "member": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ArchivePath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "path": {
+              "$ref": "#/$defs/LocalPath"
+            },
+            "sha256": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Sha2562"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "description": "An HTTPS download, which nothing but its SHA-256 vouches for.",
+          "type": "object",
+          "properties": {
+            "member": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ArchivePath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sha256": {
+              "$ref": "#/$defs/Sha2562"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "url": {
+              "$ref": "#/$defs/HttpsUrl"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "url",
+            "sha256"
+          ]
+        },
+        {
+          "description": "UTF-8 text. YAML's |, |- and |+ choose its trailing newlines.",
+          "type": "object",
+          "properties": {
+            "inline": {
+              "type": "string"
+            },
+            "newline": {
+              "$ref": "#/$defs/Newline"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "inline"
+          ]
+        },
+        {
+          "description": "The file itself, base64-encoded.",
+          "type": "object",
+          "properties": {
+            "inline_b64": {
+              "$ref": "#/$defs/Base64"
+            },
+            "member": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ArchivePath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "inline_b64"
+          ]
+        },
+        {
+          "description": "The file xz-compressed, then base64-encoded (xz -c FILE | base64).",
+          "type": "object",
+          "properties": {
+            "inline_xz": {
+              "$ref": "#/$defs/Base64"
+            },
+            "member": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ArchivePath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "inline_xz"
+          ]
+        },
+        {
+          "description": "An asset of a tagged GitHub release.",
+          "type": "object",
+          "properties": {
+            "github": {
+              "$ref": "#/$defs/GithubAsset2"
+            },
+            "member": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ArchivePath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sha256": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Sha2562"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "github"
+          ]
+        },
+        {
+          "description": "A file of a GitHub repository at a commit, checked against the commit.",
+          "type": "object",
+          "properties": {
+            "github_file": {
+              "$ref": "#/$defs/GithubFile2"
+            },
+            "member": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ArchivePath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sha256": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Sha2562"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "github_file"
+          ]
+        },
+        {
+          "description": "A file shared on Google Drive, which nothing but its SHA-256 vouches for.",
+          "type": "object",
+          "properties": {
+            "google_drive": {
+              "$ref": "#/$defs/DriveId"
+            },
+            "member": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ArchivePath"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sha256": {
+              "$ref": "#/$defs/Sha2562"
+            },
+            "transform": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hook"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "google_drive",
+            "sha256"
+          ]
+        }
+      ]
+    },
+    "TagRequest": {
+      "description": "The release a recipe asks for: an exact tag, `latest` (the release\nGitHub marks as latest), or a version range such as `^1.12`. The lock\nrecords the tag `latest` or a range resolved to.",
+      "type": "string",
+      "pattern": "^(latest|[A-Za-z0-9._+-]+|[A-Za-z0-9.^~<>=*+-]+( *, *[A-Za-z0-9.^~<>=*+-]+)*)$"
     },
     "Target": {
       "description": "The slot a cIOS fills, its base IOS, revision and replacement policy.",
@@ -2629,6 +3807,178 @@
         "base",
         "revision"
       ]
+    },
+    "Target2": {
+      "description": "A tree to build. Keys of your own, which parmentier ignores, start with\n`x-`.",
+      "type": "object",
+      "properties": {
+        "apps": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/App"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "bootmii": {
+          "$ref": "#/$defs/BootmiiIni"
+        },
+        "collisions": {
+          "description": "What happens when two packages place the same path. Default:\noverwrite. Two parts placing one path is always an error.",
+          "$ref": "#/$defs/Collisions",
+          "default": "overwrite"
+        },
+        "ignore": {
+          "description": "What `parm diff --untracked` and `parm sync --prune` leave out among\nthe card's files the recipe does not place, such as what the device\nwrites there itself: `/Nintendo`, `/**/._*`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CardGlob"
+          }
+        },
+        "packages": {
+          "description": "The packages, by name, placed in the order written.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Package"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "parts": {
+          "description": "Named groups of packages that go in the same tree, after the\ntarget's own, such as the files of one game.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Part"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "profile": {
+          "description": "The filesystem the tree is for: its path rules and size limits.",
+          "$ref": "#/$defs/Profile2"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "packages"
+          ]
+        },
+        {
+          "required": [
+            "parts"
+          ]
+        },
+        {
+          "required": [
+            "apps"
+          ]
+        },
+        {
+          "required": [
+            "bootmii"
+          ]
+        }
+      ],
+      "patternProperties": {
+        "^x-": true
+      },
+      "required": [
+        "profile"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Target3": {
+      "description": "A tree to build. Keys of your own, which parmentier ignores, start with\n`x-`.",
+      "type": "object",
+      "properties": {
+        "apps": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/App"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "collisions": {
+          "description": "What happens when two packages place the same path. Default:\noverwrite. Two parts placing one path is always an error.",
+          "$ref": "#/$defs/Collisions",
+          "default": "overwrite"
+        },
+        "ignore": {
+          "description": "What `parm diff --untracked` and `parm sync --prune` leave out among\nthe card's files the recipe does not place, such as what the device\nwrites there itself: `/Nintendo`, `/**/._*`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CardGlob"
+          }
+        },
+        "packages": {
+          "description": "The packages, by name, placed in the order written.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Package"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "parts": {
+          "description": "Named groups of packages that go in the same tree, after the\ntarget's own, such as the files of one game.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Part2"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/Name"
+          }
+        },
+        "profile": {
+          "description": "The filesystem the tree is for: its path rules and size limits.",
+          "$ref": "#/$defs/Profile2"
+        },
+        "rvloader": {
+          "$ref": "#/$defs/RvloaderSettings"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "packages"
+          ]
+        },
+        {
+          "required": [
+            "parts"
+          ]
+        },
+        {
+          "required": [
+            "apps"
+          ]
+        },
+        {
+          "required": [
+            "rvloader"
+          ]
+        }
+      ],
+      "patternProperties": {
+        "^x-": true
+      },
+      "required": [
+        "profile"
+      ],
+      "unevaluatedProperties": false
     },
     "ThemeName": {
       "description": "A theme's folder name under `/rvloader/themes`.",
@@ -2678,37 +4028,10 @@
       },
       "additionalProperties": false
     },
-    "UsbDevice": {
-      "description": "The `usb` mapping as the schema shows it. The parser reads the same keys.",
-      "type": "object",
-      "properties": {
-        "apps": {
-          "description": "Homebrew apps. Each key is the folder apps/<key>/ the app goes in.",
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/App"
-          }
-        },
-        "bundles": {
-          "description": "Anything else, placed from the drive's root: packages spanning several\nroot folders, single files, covers, RVLoader themes.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Bundle"
-          }
-        },
-        "rvloader": {
-          "description": "RVLoader's settings: its own config and each game's. RVLoader reads them\nfrom the USB drive only, so this key belongs under `usb`.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RvloaderSettings"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "additionalProperties": false
+    "TreeGlob": {
+      "description": "A glob over the paths of a repository's files, as the repository lists\nthem, such as `SaltySD/plugins/*/patches/{0100A,0100B}/*.yaml`. `*` stays\nwithin a folder; `**` crosses folders.",
+      "type": "string",
+      "pattern": "^[^/\\\\]"
     },
     "UsbGecko": {
       "description": "Where the Wii Menu's logs go to a USB Gecko: at most one hack.",

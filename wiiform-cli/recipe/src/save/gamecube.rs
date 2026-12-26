@@ -280,11 +280,12 @@ fn card(game: &GcGameId, files: Vec<Pinned>) -> Result<MemoryCard> {
 }
 
 /// Builds a card from `.gci` files already in memory.
-#[cfg(test)]
 pub(crate) fn card_of(game: &GcGameId, files: &[&[u8]]) -> Result<MemoryCard> {
+    ensure!(!files.is_empty(), "list at least one .gci file");
     let mut card = MemoryCard::nintendont(game);
-    for bytes in files {
-        card.insert(&Gci::parse(bytes)?)?;
+    for (index, bytes) in files.iter().enumerate() {
+        let gci = Gci::parse(bytes).with_context(|| format!(".gci file {}", index + 1))?;
+        card.insert(&gci)?;
     }
     Ok(card)
 }

@@ -3,8 +3,8 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use std::{path::PathBuf, process::ExitCode};
 use wiiform::{
-    recipe::{Collisions, Menu},
-    workflow::{self, BootPolicy, BuildOptions, Cache, FileOrStdin},
+    recipe::Menu,
+    workflow::{self, BootPolicy, BuildOptions, Cache, FileOrStdin, LockOptions},
 };
 
 #[derive(Debug, Parser)]
@@ -39,11 +39,16 @@ struct Cli {
     #[arg(long, value_enum)]
     menu: Option<Menu>,
 
-    /// What happens when two entries write the same path on a card or drive: the
-    /// later entry (in recipe order) replaces the earlier one, the earlier one is
-    /// kept, or the build stops when the two files differ.
-    #[arg(long, value_enum, default_value = "overwrite")]
-    collisions: Collisions,
+    /// Stops if wiiform.lock lacks one of the card's or the drive's GitHub
+    /// sources, rather than adding it.
+    #[arg(long)]
+    locked: bool,
+
+    /// The recipe's name in wiiform.lock, for a recipe that is not a file
+    /// (stdin, or a pipe such as <(sops -d …)): the lock is then in the
+    /// working directory. Without it, such a recipe builds without a lock.
+    #[arg(long, value_name = "NAME")]
+    lock_as: Option<String>,
 }
 
 fn run(cli: Cli) -> Result<()> {
@@ -54,7 +59,10 @@ fn run(cli: Cli) -> Result<()> {
         cache: Cache::from_environment()?,
         boot_policy: cli.boot_policy,
         menu: cli.menu,
-        collisions: cli.collisions,
+        lock: LockOptions {
+            lock_as: cli.lock_as,
+            locked: cli.locked,
+        },
     };
     workflow::build(&options).context("Wiiform build failed")?;
     println!("Built NAND restore bundle at {}", options.output.display());

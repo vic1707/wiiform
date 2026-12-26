@@ -28,16 +28,7 @@ fn read(yaml: &str) -> Result<Nand> {
 }
 
 fn read_recipe(yaml: &str) -> Result<Recipe> {
-    read_recipe_with(yaml, Collisions::default())
-}
-
-fn read_recipe_with(yaml: &str, collisions: Collisions) -> Result<Recipe> {
-    Recipe::read(yaml.as_bytes(), Path::new("."), &store(), collisions)
-}
-
-/// Where the tests' downloads are kept: one directory per test process.
-fn store() -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("wiiform-recipe-tests-{}", std::process::id()))
+    Recipe::read(yaml.as_bytes(), Path::new("."))
 }
 
 fn sha(bytes: &[u8]) -> String {
@@ -246,23 +237,11 @@ fn a_path_is_relative_to_the_recipe_and_names_a_regular_file() -> Result<()> {
         format!("menu: 4.3E\ntitles: {{channels: [{{path: {path}, sha256: {digest}}}]}}")
     };
 
-    let recipe = Recipe::read(
-        nested(&title("linked.wad")).as_bytes(),
-        &dir,
-        &store(),
-        Collisions::default(),
-    )?
-    .nand;
+    let recipe = Recipe::read(nested(&title("linked.wad")).as_bytes(), &dir)?.nand;
     assert_eq!(&*recipe.titles.channels[0].wad, WAD);
     for bad in [".", "missing.wad"] {
         assert!(
-            Recipe::read(
-                nested(&title(bad)).as_bytes(),
-                &dir,
-                &store(),
-                Collisions::default(),
-            )
-            .is_err(),
+            Recipe::read(nested(&title(bad)).as_bytes(), &dir).is_err(),
             "{bad}"
         );
     }
@@ -276,37 +255,17 @@ fn a_local_path_needs_no_sha256_but_is_checked_against_one() -> Result<()> {
     let dir = std::env::temp_dir().join(format!("wiiform-local-test-{}", std::process::id()));
     fs::create_dir(&dir)?;
     fs::write(dir.join("payload.wad"), WAD)?;
-    fs::write(dir.join("gc.cfg"), b"config")?;
-    let read = |nand: &str, sd: &str| {
+    let read = |hash: &str| {
         Recipe::read(
-            format!("nand: {{menu: 4.3E{nand}}}\nsd: {sd}").as_bytes(),
+            format!("nand: {{menu: 4.3E, titles: {{channels: [{{path: payload.wad{hash}}}]}}}}")
+                .as_bytes(),
             &dir,
-            &store(),
-            Collisions::default(),
         )
     };
-    let channel = |hash: &str| format!(", titles: {{channels: [{{path: payload.wad{hash}}}]}}");
-    let bundle = |hash: &str| {
-        format!("{{bundles: [{{path: ./gc.cfg{hash}, to: /rvloader/defaults/gc.cfg}}]}}")
-    };
-
-    let recipe = read(&channel(""), &bundle(""))?;
-    assert_eq!(&*recipe.nand.titles.channels[0].wad, WAD);
-    let files: Vec<(String, Vec<u8>)> = (recipe.sd.iter().flat_map(|sd| sd.files()))
-        .map(|(path, blob)| Ok((path.to_string(), blob.bytes()?)))
-        .collect::<Result<_>>()?;
-    assert_eq!(
-        files,
-        [("/rvloader/defaults/gc.cfg".to_owned(), b"config".to_vec())]
-    );
-
+    assert_eq!(&*read("")?.nand.titles.channels[0].wad, WAD);
     let wrong = format!(", sha256: {}", sha(b"other"));
-    assert!(message(read(&channel(&wrong), "{}")).contains("does not match its SHA-256"));
-    assert!(message(read("", &bundle(&wrong))).contains("does not match its SHA-256"));
-    read(
-        &channel(&format!(", sha256: {}", sha(&WAD))),
-        &bundle(&format!(", sha256: {}", sha(b"config"))),
-    )?;
+    assert!(message(read(&wrong)).contains("does not match its SHA-256"));
+    read(&format!(", sha256: {}", sha(&WAD)))?;
     fs::remove_dir_all(dir)?;
     Ok(())
 }
@@ -789,11 +748,13 @@ fn the_schema_requires_sha256_beside_a_url_only() -> Result<()> {
             "nand: {{menu: 4.3E}}\n{yaml}"
         ))?)
     };
+    // The devices are parmentier targets: inline base64 is inline_b64 there.
     let entries = |source: &str| {
+        let source = source.replace("inline:", "inline_b64:");
         [
-            format!("sd: {{bundles: [{{{source}, to: /x}}]}}"),
-            format!("sd: {{apps: {{x: {{{source}}}}}}}"),
-            format!("sd: {{apps: {{x: {{files: {{boot.dol: {{{source}}}}}}}}}}}"),
+            format!("sd: {{profile: fat32, packages: {{x: {{{source}, to: /x}}}}}}"),
+            format!("sd: {{profile: fat32, apps: {{x: {{{source}}}}}}}"),
+            format!("sd: {{profile: fat32, apps: {{x: {{files: {{boot.dol: {{{source}}}}}}}}}}}"),
         ]
     };
     let nand = |source: &str| {
@@ -855,15 +816,12 @@ fn the_documented_example_is_a_valid_recipe() -> Result<()> {
     let app = zip_of(&[("apps/Example/boot.dol", b"dol")], &[]);
     let example = example.replacen(
         &format!("path: sd/example-app.zip\n      sha256: \"{placeholder}\""),
-        &format!(
-            "inline: {}\n      sha256: {}",
-            STANDARD.encode(&app),
-            sha(&app)
-        ),
+        &format!("inline_b64: {}", STANDARD.encode(&app)),
         1,
     );
     let recipe = read_recipe(&example)?;
-    assert_eq!(recipe.sd.as_ref().context("expected sd")?.files().len(), 1);
+    let (files, _) = built(&recipe, "sd")?;
+    assert_eq!(paths(&files), ["/apps/example/boot.dol"]);
     let recipe = recipe.nand;
     assert_eq!(recipe.remove.len(), 2);
     assert_eq!(&*recipe.titles.channels[0].wad, WAD);
@@ -966,7 +924,7 @@ fn wifi_takes_its_passphrase_from_a_relative_file_or_text() -> Result<()> {
         )
     };
     let profile_file = |yaml: String| -> Result<Vec<u8>> {
-        let recipe = Recipe::read(yaml.as_bytes(), &dir, &store(), Collisions::default())?;
+        let recipe = Recipe::read(yaml.as_bytes(), &dir)?;
         recipe.nand.validate()?;
         match recipe.nand.wifi.context("expected a wifi section")? {
             crate::nand::wifi::Wifi::Set(profile) => profile.config(),
@@ -993,16 +951,79 @@ fn wiimotes_need_setup_because_sysconf_carries_them() -> Result<()> {
     Ok(())
 }
 
-fn card(device: &str) -> Result<Vec<(String, Vec<u8>)>> {
-    card_with(Collisions::default(), device)
+/// Reads NAND sources, a YAML list such as `[{inline: …}]`, as the NAND
+/// reads them.
+fn pinned(list: &str) -> Result<Vec<Vec<u8>>> {
+    crate::source::relative_to(std::path::PathBuf::from("."), || {
+        let files: Vec<crate::source::Pinned> = serde_saphyr::from_str(list)?;
+        files.into_iter().map(crate::source::Pinned::read).collect()
+    })
 }
 
-fn card_with(collisions: Collisions, device: &str) -> Result<Vec<(String, Vec<u8>)>> {
-    let recipe = read_recipe_with(&format!("nand: {{menu: 4.3E}}\nsd: {device}"), collisions)?;
-    (recipe.sd.iter())
-        .flat_map(|sd| sd.files())
-        .map(|(path, blob)| Ok((path.to_string(), blob.bytes()?)))
-        .collect()
+/// A built device's files, each with its bytes, and its empty folders.
+type Built = (Vec<(String, Vec<u8>)>, Vec<String>);
+
+/// A device file's keys carrying `bytes` inline.
+fn device_file(bytes: &[u8]) -> String {
+    format!("inline_b64: {}", STANDARD.encode(bytes))
+}
+
+/// Builds the device `key` (`sd` or `usb`), a flow mapping such as `{apps: …}`
+/// that gets `profile: fat32`, with parmentier, offline. Its files, sorted by
+/// path, and its empty folders.
+fn build_device(key: &str, device: &str) -> Result<Built> {
+    let device = device
+        .strip_prefix('{')
+        .map(|rest| format!("{{profile: fat32, {rest}"))
+        .unwrap_or_else(|| device.to_owned());
+    built(
+        &read_recipe(&format!("nand: {{menu: 4.3E}}\n{key}: {device}"))?,
+        key,
+    )
+}
+
+/// Builds the recipe's device `key` with parmentier, offline: its files,
+/// sorted by path, and its empty folders.
+fn built(recipe: &Recipe, key: &str) -> Result<Built> {
+    let devices = recipe.devices()?.context("no device")?;
+    let work = tempfile::tempdir()?;
+    let cache = parmentier_core::Cache::open(work.path().join("cache"))?;
+    let out = work.path().join("out");
+    let options = parmentier_core::Options {
+        base: Path::new("."),
+        target: Some(key),
+        cache: &cache,
+        network: parmentier_core::Network::Offline,
+        observer: &parmentier_core::Quiet,
+        lock: None,
+    };
+    parmentier_core::build(&devices, &out, &options)?;
+    let mut files = Vec::new();
+    let mut folders = Vec::new();
+    let mut pending = vec![out.clone()];
+    while let Some(folder) = pending.pop() {
+        let mut empty = true;
+        for entry in std::fs::read_dir(&folder)? {
+            empty = false;
+            let path = entry?.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let name = format!("/{}", path.strip_prefix(&out)?.to_string_lossy());
+                files.push((name, std::fs::read(&path)?));
+            }
+        }
+        if empty && folder != out {
+            folders.push(format!("/{}", folder.strip_prefix(&out)?.to_string_lossy()));
+        }
+    }
+    files.sort();
+    folders.sort();
+    Ok((files, folders))
+}
+
+fn card(device: &str) -> Result<Vec<(String, Vec<u8>)>> {
+    build_device("sd", device).map(|(files, _)| files)
 }
 
 fn paths(files: &[(String, Vec<u8>)]) -> Vec<&str> {
@@ -1012,7 +1033,7 @@ fn paths(files: &[(String, Vec<u8>)]) -> Vec<&str> {
 #[test]
 fn apps_find_their_folder_in_the_archive() -> Result<()> {
     let app =
-        |name: &str, zip: &[u8]| card(&format!("{{apps: {{{name}: {{{}}}}}}}", inline_file(zip)));
+        |name: &str, zip: &[u8]| card(&format!("{{apps: {{{name}: {{{}}}}}}}", device_file(zip)));
     for (layout, files) in [
         (
             "apps/App/",
@@ -1069,43 +1090,49 @@ fn apps_find_their_folder_in_the_archive() -> Result<()> {
         ),
         (
             zip_of(&[("apps/a/boot.dol", b"d"), ("data/x", b"x")], &[]),
-            "outside the app folder",
+            "outside the app's folder",
         ),
         (
             zip_of(&[], &[("apps/a/boot.dol", "/etc/passwd")]),
-            "not a regular file",
+            "is a link, which is refused",
         ),
-        (b"not a zip".to_vec(), "expected a zip or RAR archive"),
+        (b"not a zip".to_vec(), "expected a zip, RAR or 7z archive"),
     ] {
         assert!(message(app("app", &zip)).contains(error), "{error}");
     }
-    assert!(message(app("a/b", &one_folder_many_files)).contains("single folder name"));
-    assert!(message(app("a:b", &one_folder_many_files)).contains("cannot store"));
+    // An app's name is a package name, and its folder's.
+    for name in ["a/b", "a:b", "App"] {
+        let refusal = message(app(name, &one_folder_many_files));
+        assert!(
+            refusal.contains("a name holds lower-case letters"),
+            "{refusal}"
+        );
+    }
     Ok(())
 }
 
 #[test]
 fn apps_take_loose_files_or_a_chosen_folder() -> Result<()> {
     let loose = card(&format!(
-        "{{apps: {{Nintendont: {{files: {{boot.dol: {{{}}}, meta.xml: {{{}}}}}}}}}}}",
-        inline_file(b"dol"),
-        inline_file(b"xml")
+        "{{apps: {{nintendont: {{files: {{boot.dol: {{{}}}, meta.xml: {{{}}}}}}}}}}}",
+        device_file(b"dol"),
+        device_file(b"xml")
     ))?;
     assert_eq!(
         paths(&loose),
-        ["/apps/Nintendont/boot.dol", "/apps/Nintendont/meta.xml"]
+        ["/apps/nintendont/boot.dol", "/apps/nintendont/meta.xml"]
     );
     let no_boot = format!(
         "{{apps: {{x: {{files: {{meta.xml: {{{}}}}}}}}}}}",
-        inline_file(b"xml")
+        device_file(b"xml")
     );
-    assert!(message(card(&no_boot)).contains("gets no boot.dol or boot.elf"));
+    assert!(message(card(&no_boot)).contains("/apps/x holds no boot.dol or boot.elf"));
     let hashed = format!(
         "{{apps: {{x: {{files: {{boot.dol: {{{}}}}}, sha256: {}}}}}}}",
-        inline_file(b"dol"),
+        device_file(b"dol"),
         sha(b"dol")
     );
-    assert!(message(card(&hashed)).contains("per file"));
+    assert!(message(card(&hashed)).contains("give a source"));
 
     // Several app folders, as in GCMM's release: folder picks one, and the
     // rest of the archive is left out.
@@ -1122,7 +1149,7 @@ fn apps_take_loose_files_or_a_chosen_folder() -> Result<()> {
     let folder = |glob: &str| {
         card(&format!(
             "{{apps: {{gcmm: {{{}, folder: '{glob}'}}}}}}",
-            inline_file(&release)
+            device_file(&release)
         ))
     };
     let dark = ["/apps/gcmm/boot.dol", "/apps/gcmm/lang/fr.lang"];
@@ -1132,18 +1159,18 @@ fn apps_take_loose_files_or_a_chosen_folder() -> Result<()> {
     assert!(
         message(card(&format!(
             "{{apps: {{gcmm: {{{}}}}}}}",
-            inline_file(&release)
+            device_file(&release)
         )))
-        .contains("choose one with folder")
+        .contains("choose one with `folder`")
     );
     for (glob, error) in [
         (
             "*/wii/*",
-            "matches several folders (gcmm_1.5.2/wii/gcmm, gcmm_1.5.2/wii/gcmm-dark)",
+            "several app folders (gcmm_1.5.2/wii/gcmm/, gcmm_1.5.2/wii/gcmm-dark/)",
         ),
         ("wii/gcmm-dark", "matches no folder"),
-        ("*/gc", "gets no boot.dol"),
-        ("*/wii/gcmm-dark/lang", "gets no boot.dol"),
+        ("*/gc", "holds no boot.dol"),
+        ("*/wii/gcmm-dark/lang", "holds no boot.dol"),
         ("/gcmm_1.5.2/wii/gcmm", "without a leading /"),
         ("[", ""),
     ] {
@@ -1151,75 +1178,20 @@ fn apps_take_loose_files_or_a_chosen_folder() -> Result<()> {
     }
     let loose_with_folder = format!(
         "{{apps: {{x: {{files: {{boot.dol: {{{}}}}}, folder: x}}}}}}",
-        inline_file(b"dol")
-    );
-    assert!(message(card(&loose_with_folder)).contains("takes no sha256 or folder"));
-    let extract = format!(
-        "{{apps: {{x: {{{}, extract: {{'**': /}}}}}}}}",
-        inline_file(&release)
+        device_file(b"dol")
     );
     assert!(
-        message(card(&extract)).contains("unknown field `extract`"),
+        message(card(&loose_with_folder))
+            .contains("`folder` chooses a folder of the app's archive")
+    );
+    let extract = format!(
+        "{{apps: {{x: {{{}, extract: {{'**': /}}}}}}}}",
+        device_file(&release)
+    );
+    assert!(
+        message(card(&extract)).contains("unknown key `extract`"),
         "apps no longer take extract"
     );
-    Ok(())
-}
-
-#[test]
-fn bundles_unpack_extract_or_copy_from_the_root() -> Result<()> {
-    let release = zip_of(
-        &[
-            ("RVLoader_v2.1/apps/RVLoader/boot.dol", b"rvl"),
-            ("RVLoader_v2.1/apps/BBLoader/boot.dol", b"rvl"),
-            ("RVLoader_v2.1/rvloader/themes/main/theme.xml", b"t"),
-            ("RVLoader_v2.1/LCDDriver.bit", b"lcd"),
-        ],
-        &[],
-    );
-    let bundle = |placement: &str| {
-        card(&format!(
-            "{{bundles: [{{{}, {placement}}}]}}",
-            inline_file(&release)
-        ))
-    };
-    assert_eq!(
-        paths(&bundle(
-            "extract: {'RVLoader_v2.1/apps/RVLoader/**': /apps/RVLoader/, 'RVLoader_v2.1/rvloader/**': /rvloader/, 'RVLoader_v2.1/LCDDriver.bit': /}"
-        )?),
-        [
-            "/LCDDriver.bit",
-            "/apps/RVLoader/boot.dol",
-            "/rvloader/themes/main/theme.xml"
-        ]
-    );
-    assert_eq!(bundle("unpack: /extra")?.len(), 4);
-    // A versioned top folder can be a wildcard: everything before ** is dropped.
-    assert_eq!(
-        paths(&bundle(
-            "extract: {'*/apps/RVLoader/**': /apps/RVLoader/, '*/*.bit': /}"
-        )?),
-        ["/LCDDriver.bit", "/apps/RVLoader/boot.dol"]
-    );
-    assert_eq!(
-        paths(&bundle("extract: {'**/*.xml': /x/}")?),
-        ["/x/RVLoader_v2.1/rvloader/themes/main/theme.xml"]
-    );
-    for (placement, error) in [
-        ("extract: {'nothing/**': /}", "matches no file"),
-        ("extract: {'**': /a/, '**/*.bit': /b/}", "matches both"),
-        ("extract: {}", "at least one glob"),
-        ("extract: {'[': /}", ""),
-        ("unpack: /, to: x", ""),
-        ("to: /", "not the root"),
-        ("unpack: /, extra: 1", "unknown field"),
-    ] {
-        assert!(message(bundle(placement)).contains(error), "{placement}");
-    }
-    let copy = card(&format!(
-        "{{bundles: [{{{}, to: a/b}}]}}",
-        inline_file(b"x")
-    ))?;
-    assert_eq!(paths(&copy), ["/a/b"]);
     Ok(())
 }
 
@@ -1260,64 +1232,8 @@ fn rar_of(format: rars::ArchiveVersion, solid: bool, files: &[(&str, &[u8])]) ->
 }
 
 #[test]
-fn bundles_unpack_rar_archives_like_zips() -> Result<()> {
-    let theme = b"<theme/>".repeat(500);
-    let loader = noise(5000);
-    let files: [(&str, &[u8]); 4] = [
-        ("RVLoader_v2.1/apps/RVLoader/boot.dol", &loader),
-        ("RVLoader_v2.1/apps/BBLoader/boot.dol", b"bbl"),
-        ("RVLoader_v2.1/rvloader/themes/main/theme.xml", &theme),
-        ("RVLoader_v2.1/LCDDriver.bit", b"lcd"),
-    ];
-    for format in [
-        rars::ArchiveVersion::Rar29,
-        rars::ArchiveVersion::Rar50,
-        rars::ArchiveVersion::Rar70,
-    ] {
-        for solid in [false, true] {
-            let rar = rar_of(format, solid, &files).to_bytes()?;
-            let case = format!("{format:?}, solid {solid}");
-            let bundle = |placement: &str| {
-                card(&format!(
-                    "{{bundles: [{{{}, {placement}}}]}}",
-                    inline_file(&rar)
-                ))
-            };
-            let unpacked = bundle("unpack: /extra")?;
-            assert_eq!(unpacked.len(), files.len(), "{case}");
-            for (name, bytes) in files {
-                assert_eq!(
-                    contents(&unpacked, &format!("/extra/{name}")),
-                    bytes,
-                    "{case}"
-                );
-            }
-            assert_eq!(
-                paths(&bundle(
-                    "extract: {'*/apps/RVLoader/**': /apps/RVLoader/, '*/*.bit': /}"
-                )?),
-                ["/LCDDriver.bit", "/apps/RVLoader/boot.dol"],
-                "{case}"
-            );
-            // Releases read whole, such as RVLoader's or d2x's, take RAR archives too.
-            assert_eq!(
-                crate::archive::files_where(&rar, |name| name.ends_with(".bit"))?,
-                [("RVLoader_v2.1/LCDDriver.bit".to_owned(), b"lcd".to_vec())],
-                "{case}"
-            );
-        }
-    }
-    Ok(())
-}
-
-#[test]
 fn rar_archives_refuse_what_cannot_be_placed() -> Result<()> {
-    let refused = |rar: &[u8]| {
-        message(card(&format!(
-            "{{bundles: [{{{}, unpack: /}}]}}",
-            inline_file(rar)
-        )))
-    };
+    let refused = |rar: &[u8]| message(pinned(&format!("[{{{}, member: a}}]", inline_file(rar))));
     let mut encrypted = rar_of(rars::ArchiveVersion::Rar50, false, &[("a", b"secret")]);
     encrypted.set_entry_encryption(b"a", Some(b"password".to_vec()), None)?;
     assert!(refused(&encrypted.to_bytes()?).contains("RAR entry a is encrypted"));
@@ -1344,61 +1260,10 @@ fn rar_archives_refuse_what_cannot_be_placed() -> Result<()> {
 }
 
 #[test]
-fn a_failing_bundle_is_named_by_its_source() {
-    let error = |bundle: &str| message(card(&format!("{{bundles: [{{{bundle}}}]}}")));
-    assert!(error("path: ./missing.cfg, to: a").contains("bundle path ./missing.cfg: "));
-    assert!(
-        error("url: 'https://example.invalid/x.zip', unpack: /")
-            .contains("bundle url https://example.invalid/x.zip: sha256 is required for a url"),
-    );
-    // A long inline file shows the start of its base64, as written in the recipe.
-    assert!(
-        error(&format!("{}, to: /", inline_file(b"a long inline file")))
-            .contains("bundle inline YSBsb25nIGlu…: "),
-    );
-}
-
-#[test]
-fn device_files_must_not_collide() -> Result<()> {
-    let to = |bytes: &[u8], path: &str| format!("{{{}, to: '{path}'}}", inline_file(bytes));
-    let bundles = |entries: &[String]| {
-        card_with(
-            Collisions::Error,
-            &format!("{{bundles: [{}]}}", entries.join(", ")),
-        )
-    };
-    assert!(message(bundles(&[to(b"one", "a/b"), to(b"two", "A/B")])).contains("different files"));
-    bundles(&[to(b"same", "a/b"), to(b"same", "a/b")])?;
-    assert!(
-        message(bundles(&[to(b"one", "a"), to(b"two", "a/b")]))
-            .contains("both a file and a directory")
-    );
-    let app_and_bundle = format!(
-        "{{apps: {{x: {{files: {{boot.dol: {{{}}}}}}}}}, bundles: [{}]}}",
-        inline_file(b"dol"),
-        to(b"other", "apps/X/BOOT.DOL")
-    );
-    assert!(message(card_with(Collisions::Error, &app_and_bundle)).contains("different files"));
-    for reserved in ["nand.bin", "/KEYS.BIN"] {
-        assert!(message(bundles(&[to(b"x", reserved)])).contains("NAND and its keys"));
-    }
-    bundles(&[to(b"x", "backup/nand.bin")])?;
-    // usb has no NAND at its root.
-    let usb = read_recipe(&format!(
-        "nand: {{menu: 4.3E}}\nusb: {{bundles: [{}]}}",
-        to(b"x", "nand.bin")
-    ))?;
-    assert_eq!(usb.usb.context("expected usb")?.files().len(), 1);
-    Ok(())
-}
-
-#[test]
 fn github_sources_use_the_release_digest_or_a_given_hash() -> Result<()> {
     const ASSET: &[u8] = b"release asset";
     let entry = |sha256: &str| {
-        format!(
-            "{{bundles: [{{github: {{repo: owner/app, tag: v1.0, asset: app.dol}}, {sha256} to: apps/app/boot.dol}}]}}"
-        )
+        format!("[{{github: {{repo: owner/app, tag: v1.0, asset: app.dol}}{sha256}}}]")
     };
     let read = |entry: String, digest: Option<String>| {
         with_fetch(
@@ -1411,20 +1276,19 @@ fn github_sources_use_the_release_digest_or_a_given_hash() -> Result<()> {
                 "https://github.com/owner/app/releases/download/v1.0/app.dol" => Ok(ASSET.to_vec()),
                 _ => panic!("unexpected download of {url}"),
             },
-            || card(&entry),
+            || pinned(&entry),
         )
     };
     let published = Some(format!("sha256:{}", sha(ASSET)));
-    assert_eq!(read(entry(""), published.clone())?[0].1, ASSET);
+    assert_eq!(read(entry(""), published.clone())?, [ASSET]);
     assert_eq!(
-        read(entry(&format!("sha256: {},", sha(ASSET))), None)?[0].1,
-        ASSET
+        read(entry(&format!(", sha256: {}", sha(ASSET))), None)?,
+        [ASSET]
     );
     assert!(message(read(entry(""), None)).contains("sha256 is required"));
-    let wrong = format!("sha256: {},", sha(b"other"));
+    let wrong = format!(", sha256: {}", sha(b"other"));
     assert!(message(read(entry(&wrong), published)).contains("SHA-256"));
-    let bad_repo =
-        "{bundles: [{github: {repo: owner, tag: v1.0, asset: app.dol}, to: a}]}".to_owned();
+    let bad_repo = "[{github: {repo: owner, tag: v1.0, asset: app.dol}}]".to_owned();
     assert!(message(read(bad_repo, None)).contains("owner/name"));
     Ok(())
 }
@@ -1474,7 +1338,7 @@ fn github_files_are_checked_against_their_commit() -> Result<()> {
                     _ => panic!("unexpected download of {url}"),
                 }
             },
-            || card(&format!("{{apps: {{Nintendont: {{files: {{{apps}}}}}}}}}")),
+            || pinned(&format!("[{apps}]")),
         )
     };
     let file = |commit: &str, path: &str, extra: &str| {
@@ -1486,54 +1350,31 @@ fn github_files_are_checked_against_their_commit() -> Result<()> {
     // once, and no sha256 is needed.
     let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae0";
     let apps = format!(
-        "boot.dol: {}, meta.xml: {}",
+        "{}, {}",
         file(&format!("&nintendont {commit}"), "loader/loader.dol", ""),
         file("*nintendont", "nintendont/meta.xml", "")
     );
     let files = read(commit, &apps, DOL)?;
-    assert_eq!(
-        files,
-        [
-            ("/apps/Nintendont/boot.dol".to_owned(), DOL.to_vec()),
-            ("/apps/Nintendont/meta.xml".to_owned(), META.to_vec()),
-        ]
-    );
+    assert_eq!(files, [DOL, META]);
     assert_eq!(listings.get(), 1);
 
     // A given sha256 must be the file's too.
     let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae1";
-    let pinned = |sha256: &str| {
-        format!(
-            "boot.dol: {}",
-            file(commit, "loader/loader.dol", &format!(", sha256: {sha256}"))
-        )
-    };
-    assert_eq!(read(commit, &pinned(&sha(DOL)), DOL)?[0].1, DOL);
+    let pinned = |sha256: &str| file(commit, "loader/loader.dol", &format!(", sha256: {sha256}"));
+    assert_eq!(read(commit, &pinned(&sha(DOL)), DOL)?, [DOL]);
     let wrong = |commit: &str, sha256: &str| {
-        let pinned = format!(
-            "boot.dol: {}",
-            file(commit, "loader/loader.dol", &format!(", sha256: {sha256}"))
-        );
+        let pinned = file(commit, "loader/loader.dol", &format!(", sha256: {sha256}"));
         message(read(commit, &pinned, DOL))
     };
     let unknown = sha(b"no file has this SHA-256");
     let refusal = wrong("7a183459939653cb7bcf59ab137c2758a9f9fae2", &unknown);
-    assert!(refusal.contains("does not match its SHA-256"), "{refusal}");
-    // A file another source stored under that SHA-256 is not taken either.
-    const STORED: &[u8] = b"stored by a bundle";
-    card(&format!(
-        "{{bundles: [{{{}, to: stored.bin}}]}}",
-        inline_file(STORED)
-    ))?;
-    let refusal = wrong("7a183459939653cb7bcf59ab137c2758a9f9fae5", &sha(STORED));
     assert!(
-        refusal.contains("is not the one the commit records"),
+        refusal.contains("differs from the file GitHub publishes"),
         "{refusal}"
     );
-
     // A download that is not the commit's file is refused.
     let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae3";
-    let apps = format!("boot.dol: {}", file(commit, "loader/loader.dol", ""));
+    let apps = file(commit, "loader/loader.dol", "");
     let refusal = message(read(commit, &apps, b"tampered!!"));
     assert!(
         refusal.contains("does not match the file the commit records"),
@@ -1548,12 +1389,12 @@ fn github_files_are_checked_against_their_commit() -> Result<()> {
         ("a//b", "a repository path is"),
     ] {
         let commit = "7a183459939653cb7bcf59ab137c2758a9f9fae4";
-        let apps = format!("boot.dol: {}", file(commit, path, ""));
+        let apps = file(commit, path, "");
         let refusal = message(read(commit, &apps, DOL));
         assert!(refusal.contains(error), "{path}: {refusal}");
     }
     // Only a full commit hash pins the file.
-    let short = format!("boot.dol: {}", file("7a18345", "loader/loader.dol", ""));
+    let short = file("7a18345", "loader/loader.dol", "");
     let refusal = message(read("7a18345", &short, DOL));
     assert!(refusal.contains("full 40-digit hash"), "{refusal}");
     Ok(())
@@ -1589,11 +1430,7 @@ fn github_files_take_the_repository_path_and_can_name_their_branch() -> Result<(
                     _ => panic!("unexpected download of {url}"),
                 }
             },
-            || {
-                card(&format!(
-                    "{{apps: {{forwarder: {{files: {{boot.dol: {{github_file: {entry}}}}}}}}}}}"
-                ))
-            },
+            || pinned(&format!("[{{github_file: {entry}}}]")),
         )
     };
     let entry = |path: &str, branch: &str| {
@@ -1601,14 +1438,14 @@ fn github_files_take_the_repository_path_and_can_name_their_branch() -> Result<(
     };
     // Brackets are part of the name: the URL is encoded for it.
     let path = "USBLoaderGX_forwarder[UNEO]_Wii.dol";
-    assert_eq!(read(&entry(path, ""))?[0].1, DOL);
+    assert_eq!(read(&entry(path, ""))?, [DOL]);
     let encoded = message(read(&entry("USBLoaderGX_forwarder%5BUNEO%5D_Wii.dol", "")));
     assert!(encoded.contains("not URL-encoded"), "{encoded}");
 
     // A branch the commit is on, or that moved past it, is accepted.
     for branch in ["updates", "feature/old"] {
         let files = read(&entry(path, &format!(", branch: {branch}")))?;
-        assert_eq!(files[0].1, DOL, "{branch}");
+        assert_eq!(files, [DOL], "{branch}");
     }
     let elsewhere = message(read(&entry(path, ", branch: enhanced")));
     assert!(
@@ -1815,203 +1652,9 @@ fn bootmii_is_an_empty_mapping_that_priiloader_autoboot_requires() -> Result<()>
     Ok(())
 }
 
-#[test]
-fn a_device_download_is_stored_by_digest_and_fetched_once() -> Result<()> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static FETCHES: AtomicUsize = AtomicUsize::new(0);
-    let payload = vec![0x5a; 0x3001];
-    let device = format!(
-        "{{bundles: [{{url: https://example.com/pkg.bin, sha256: {}, to: a/pkg.bin}}]}}",
-        sha(&payload)
-    );
-    let fetch = {
-        let payload = payload.clone();
-        move |url: &str, _: usize| {
-            assert_eq!(url, "https://example.com/pkg.bin");
-            FETCHES.fetch_add(1, Ordering::SeqCst);
-            Ok(payload.clone())
-        }
-    };
-    let first = with_fetch(fetch.clone(), || card(&device))?;
-    assert_eq!(first, [("/a/pkg.bin".to_owned(), payload.clone())]);
-    let second = with_fetch(fetch, || card(&device))?;
-    assert_eq!(second, first);
-    assert_eq!(
-        FETCHES.load(Ordering::SeqCst),
-        1,
-        "the stored copy is reused"
-    );
-    Ok(())
-}
-
-#[test]
-fn a_download_that_does_not_match_is_not_stored() -> Result<()> {
-    let expected = vec![0x6b; 0x3002];
-    let device = format!(
-        "{{bundles: [{{url: https://example.com/pkg.bin, sha256: {}, to: a/pkg.bin}}]}}",
-        sha(&expected)
-    );
-    let error = with_fetch(|_, _| Ok(vec![0x00; 0x3002]), || card(&device))
-        .expect_err("a different download must be refused");
-    assert!(format!("{error:#}").contains("does not match its SHA-256"));
-    assert!(
-        !store().join(sha(&expected)).exists(),
-        "nothing unverified is kept"
-    );
-    Ok(())
-}
-
-#[test]
-fn device_files_larger_than_fat32_allows_are_refused() -> Result<()> {
-    use crate::blob::Blob;
-    let path = |name: &str| crate::device::CardPath::try_from(name.to_owned());
-    let large = Blob::File {
-        path: std::path::PathBuf::from("unused"),
-        size: 0x1_0000_0000,
-    };
-    let small = Blob::File {
-        path: std::path::PathBuf::from("unused"),
-        size: 0xffff_ffff,
-    };
-    let fits = [(path("a/small")?, small.clone())].into_iter().collect();
-    device::check_fat32(&fits)?;
-    let too_big = [(path("a/large")?, large)].into_iter().collect();
-    let error = device::check_fat32(&too_big).expect_err("4 GiB and more is refused");
-    assert!(format!("{error:#}").contains("a/large"));
-    Ok(())
-}
-
-#[test]
-fn collisions_are_settled_in_recipe_order_by_the_flag() -> Result<()> {
-    let to = |bytes: &[u8], path: &str| format!("{{{}, to: '{path}'}}", inline_file(bytes));
-    let pair = |first: &[u8], second: &[u8]| {
-        format!("{{bundles: [{}, {}]}}", to(first, "a/b"), to(second, "A/B"))
-    };
-    // Overwrite is the default: the later entry wins, under the later spelling.
-    assert_eq!(
-        card(&pair(b"one", b"two"))?,
-        [("/A/B".to_owned(), b"two".to_vec())]
-    );
-    assert_eq!(
-        card_with(Collisions::Overwrite, &pair(b"one", b"two"))?,
-        [("/A/B".to_owned(), b"two".to_vec())]
-    );
-    // Keep-first: the earlier entry stays, whichever order the files come in.
-    assert_eq!(
-        card_with(Collisions::KeepFirst, &pair(b"one", b"two"))?,
-        [("/a/b".to_owned(), b"one".to_vec())]
-    );
-    assert_eq!(
-        card_with(Collisions::KeepFirst, &pair(b"two", b"one"))?,
-        [("/a/b".to_owned(), b"two".to_vec())]
-    );
-    // Error: identical copies are fine, different ones stop the build.
-    assert_eq!(
-        card_with(Collisions::Error, &pair(b"same", b"same"))?,
-        [("/a/b".to_owned(), b"same".to_vec())]
-    );
-    assert!(
-        message(card_with(Collisions::Error, &pair(b"one", b"two"))).contains("different files")
-    );
-    Ok(())
-}
-
-#[test]
-fn entries_are_downloaded_in_recipe_order() -> Result<()> {
-    use std::sync::{Arc, Mutex};
-    // A download's bytes are its name, so each digest is known up front. Names
-    // carry the prefix because the store is shared by the tests of a process.
-    let name_of = |url: &str| {
-        url.trim_start_matches("https://example.com/")
-            .trim_end_matches(".bin")
-            .to_owned()
-    };
-    let device = |prefix: &str, apps_first: bool| {
-        let url = |name: &str| format!("https://example.com/{prefix}{name}.bin");
-        let bundle = |name: &str| {
-            format!(
-                "{{url: {}, sha256: {}, to: '{name}.bin'}}",
-                url(name),
-                sha(format!("{prefix}{name}").as_bytes())
-            )
-        };
-        let app = format!(
-            "{{files: {{boot.dol: {{url: {}, sha256: {}}}}}}}",
-            url("dol"),
-            sha(format!("{prefix}dol").as_bytes())
-        );
-        let bundles = format!("bundles: [{}, {}]", bundle("first"), bundle("second"));
-        let apps = format!("apps: {{alpha: {app}}}");
-        match apps_first {
-            true => format!("{{{apps}, {bundles}}}"),
-            false => format!("{{{bundles}, {apps}}}"),
-        }
-    };
-    let downloads = |device: &str| -> Result<Vec<String>> {
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let seen = Arc::clone(&requests);
-        with_fetch(
-            move |requested: &str, _| {
-                seen.lock().unwrap().push(name_of(requested));
-                Ok(name_of(requested).into_bytes())
-            },
-            || card(device),
-        )?;
-        let order = requests.lock().unwrap().clone();
-        Ok(order)
-    };
-    assert_eq!(
-        downloads(&device("bundles-", false))?,
-        ["bundles-first", "bundles-second", "bundles-dol"]
-    );
-    assert_eq!(
-        downloads(&device("apps-", true))?,
-        ["apps-dol", "apps-first", "apps-second"]
-    );
-    Ok(())
-}
-
-#[test]
-fn each_colliding_file_gets_one_notice_naming_its_sources() -> Result<()> {
-    let to = |bytes: &[u8], path: &str| format!("{{{}, to: '{path}'}}", inline_file(bytes));
-    let notices = |collisions: Collisions, entries: &[String]| -> Result<Vec<String>> {
-        let yaml = format!(
-            "nand: {{menu: 4.3E}}\nsd: {{bundles: [{}]}}",
-            entries.join(", ")
-        );
-        Ok(read_recipe_with(&yaml, collisions)?.collision_notices())
-    };
-    let entries = [
-        to(b"one", "a/b"),
-        to(b"two", "A/B"),
-        to(b"three", "a/B"),
-        to(b"four", "a/c"),
-    ];
-    // One notice for the file, however many entries wrote it: the last one wins.
-    assert_eq!(
-        notices(Collisions::Overwrite, &entries)?,
-        ["sd: /a/B: from bundle inline dGhyZWU= replaces bundle inline b25l, bundle inline dHdv"]
-    );
-    assert_eq!(
-        notices(Collisions::KeepFirst, &entries)?,
-        [
-            "sd: /a/b: kept from bundle inline b25l; bundle inline dHdv, bundle inline dGhyZWU= ignored"
-        ]
-    );
-    // Error only reports what it refuses; identical copies say nothing.
-    assert!(notices(Collisions::Error, &entries).is_err());
-    assert!(notices(Collisions::Error, &[to(b"same", "x"), to(b"same", "x")])?.is_empty());
-    assert!(notices(Collisions::Overwrite, &[to(b"x", "p")])?.is_empty());
-    Ok(())
-}
-
 /// The files a `usb` mapping such as `{rvloader: …}` puts on the drive.
 fn usb(device: &str) -> Result<Vec<(String, Vec<u8>)>> {
-    let recipe = read_recipe(&format!("nand: {{menu: 4.3E}}\nusb: {device}"))?;
-    (recipe.usb.iter())
-        .flat_map(|usb| usb.files())
-        .map(|(path, blob)| Ok((path.to_string(), blob.bytes()?)))
-        .collect()
+    build_device("usb", device).map(|(files, _)| files)
 }
 
 /// The contents of the file at `path`, which must be among `files`.
@@ -2040,10 +1683,13 @@ fn bootmii_ini_holds_the_keys_it_is_given() -> Result<()> {
 
 #[test]
 fn bootmii_needs_a_key_and_the_sd_card() {
-    let refused = |device: &str| message(read_recipe(&format!("nand: {{menu: 4.3E}}\n{device}")));
+    let refused = |device: &str| {
+        let (key, device) = device.split_once(": ").expect("a device key");
+        message(build_device(key, device))
+    };
     assert!(refused("sd: {bootmii: {}}").contains("sets no key"));
     // The usb mapping has no bootmii key at all.
-    assert!(refused("usb: {bootmii: {video: ntsc}}").contains("unknown field `bootmii`"));
+    assert!(refused("usb: {bootmii: {video: ntsc}}").contains("unknown key `bootmii`"));
 }
 
 #[test]
@@ -2078,7 +1724,10 @@ fn rvloader_values_are_the_numbers_the_loader_reads() -> Result<()> {
 
 #[test]
 fn rvloader_refuses_bad_ids_settings_and_the_sd_card() {
-    let refused = |device: &str| message(read_recipe(&format!("nand: {{menu: 4.3E}}\n{device}")));
+    let refused = |device: &str| {
+        let (key, device) = device.split_once(": ").expect("a device key");
+        message(build_device(key, device))
+    };
     assert!(
         refused("usb: {rvloader: {games: {rhap01: {bluetooth: true}}}}")
             .contains("is not a game ID")
@@ -2101,7 +1750,7 @@ fn rvloader_refuses_bad_ids_settings_and_the_sd_card() {
     // The sd mapping has no rvloader key at all.
     assert!(
         refused("sd: {rvloader: {games: {RHAP01: {bluetooth: true}}}}")
-            .contains("unknown field `rvloader`")
+            .contains("unknown key `rvloader`")
     );
     // The YAML reader refuses a repeated key before the recipe is read.
     assert!(
@@ -2113,24 +1762,10 @@ fn rvloader_refuses_bad_ids_settings_and_the_sd_card() {
 }
 
 #[test]
-fn generated_settings_collide_like_any_device_file() -> Result<()> {
-    let recipe = read_recipe(&format!(
-        "nand: {{menu: 4.3E}}\nusb:\n  rvloader: {{games: {{RHAP01: {{bluetooth: true}}}}}}\n  bundles:\n    - {{{}, to: /rvloader/configs/RHAP01.cfg}}\n",
-        inline_file(b"own settings")
-    ))?;
-    let usb = recipe.usb.expect("usb is set");
-    assert_eq!(usb.notices().len(), 1, "{:?}", usb.notices());
-    assert!(usb.notices()[0].contains("/rvloader/configs/RHAP01.cfg"));
-    assert!(usb.notices()[0].contains("bundle inline b3duIHNldHRp…"));
-    assert_eq!(usb.files().len(), 1);
-    Ok(())
-}
-
-#[test]
 fn rvloader_config_writes_only_the_keys_given() -> Result<()> {
-    let theme = inline_file(b"theme");
+    let theme = device_file(b"theme");
     let files = usb(&format!(
-        "{{rvloader: {{config: {{theme: main, wii_load_screen: spinning_disc}}}}, bundles: [{{{theme}, to: /rvloader/themes/main/theme.txt}}]}}"
+        "{{rvloader: {{config: {{theme: main, wii_load_screen: spinning_disc}}}}, packages: {{theme: {{{theme}, to: /rvloader/themes/main/theme.txt}}}}}}"
     ))?;
     assert_eq!(
         contents(&files, "/rvloader/config.cfg"),
@@ -2152,7 +1787,10 @@ fn rvloader_config_writes_only_the_keys_given() -> Result<()> {
 
 #[test]
 fn rvloader_config_needs_its_theme_on_the_drive_and_a_valid_name() {
-    let refused = |device: &str| message(read_recipe(&format!("nand: {{menu: 4.3E}}\n{device}")));
+    let refused = |device: &str| {
+        let (key, device) = device.split_once(": ").expect("a device key");
+        message(build_device(key, device))
+    };
     assert!(refused("usb: {rvloader: {config: {theme: main}}}").contains("holds no files"));
     assert!(
         refused("usb: {rvloader: {config: {theme: \"../x\"}}}").contains("not a theme folder name")
@@ -2176,43 +1814,28 @@ fn inline_xz_holds_a_compressed_file() -> Result<()> {
     let file = b"compressible ".repeat(400);
     let packed = xz(&file);
     assert!(packed.len() < file.len() / 10);
-    let bundle = |compressed: &[u8], sha256: &str| {
-        card(&format!(
-            "{{bundles: [{{inline_xz: {}, sha256: {sha256}, to: a/b}}]}}",
+    let read = |compressed: &[u8], sha256: &str| {
+        pinned(&format!(
+            "[{{inline_xz: {}{sha256}}}]",
             STANDARD.encode(compressed)
         ))
     };
+    let pinned_to = |sha: String| format!(", sha256: {sha}");
     assert_eq!(
-        bundle(&packed, &sha(&file))?,
-        [("/a/b".to_owned(), file.clone())]
+        read(&packed, &pinned_to(sha(&file)))?,
+        std::slice::from_ref(&file)
     );
     // The SHA-256 is the decompressed file's.
-    assert!(message(bundle(&packed, &sha(&packed))).contains("does not match its SHA-256"));
-    // A file already stored under its SHA-256 is not decompressed again, so
-    // this check needs a file of its own.
+    assert!(
+        message(read(&packed, &pinned_to(sha(&packed)))).contains("does not match its SHA-256")
+    );
     let other = b"never stored ".repeat(300);
     let trailing = [&xz(&other)[..], b"x"].concat();
-    assert!(message(bundle(&trailing, &sha(&other))).contains("bytes after its xz stream"));
     assert!(
-        message(bundle(b"not xz", &sha(b"label check"))).contains(&format!(
-            "bundle inline_xz {}: ",
-            STANDARD.encode(b"not xz")
-        ))
+        message(read(&trailing, &pinned_to(sha(&other)))).contains("bytes after its xz stream")
     );
     // Without a SHA-256, as a local file may be given.
-    let unpinned = card(&format!(
-        "{{bundles: [{{inline_xz: {}, to: c}}]}}",
-        STANDARD.encode(&packed)
-    ))?;
-    assert_eq!(unpinned, [("/c".to_owned(), file.clone())]);
-    // Apps take a compressed archive the same way.
-    let zip = zip_of(&[("apps/App/boot.dol", b"dol")], &[]);
-    let app = card(&format!(
-        "{{apps: {{App: {{inline_xz: {}, sha256: {}}}}}}}",
-        STANDARD.encode(xz(&zip)),
-        sha(&zip)
-    ))?;
-    assert_eq!(paths(&app), ["/apps/App/boot.dol"]);
+    assert_eq!(read(&packed, "")?, [file]);
     Ok(())
 }
 
@@ -2549,9 +2172,9 @@ fn rvloader_saves_land_where_rvloader_and_nintendont_read_them() -> Result<()> {
     let melee = gci("GALE", "SuperSmashBros0110290334", 2);
     let files = usb(&format!(
         "{{rvloader: {{saves: {{wii: {{RMCP01: {{files: {{archive: {{{}}}, title_type: game_channel}}}}, RSBE01: {{files: {{archive: {{{}}}}}}}}}, gc: {{GALE: [{{{}}}]}}}}}}}}",
-        inline_file(&wii),
-        inline_file(&wii),
-        inline_file(&melee)
+        device_file(&wii),
+        device_file(&wii),
+        device_file(&melee)
     ))?;
     assert_eq!(
         paths(&files),
@@ -2568,13 +2191,9 @@ fn rvloader_saves_land_where_rvloader_and_nintendont_read_them() -> Result<()> {
     Ok(())
 }
 
-/// The folders a USB device holds even when empty.
+/// The empty folders a USB device holds.
 fn usb_folders(device: &str) -> Result<Vec<String>> {
-    let recipe = read_recipe(&format!("nand: {{menu: 4.3E}}\nusb: {device}"))?;
-    Ok((recipe.usb.iter())
-        .flat_map(|usb| usb.folders())
-        .map(ToString::to_string)
-        .collect())
+    build_device("usb", device).map(|(_, folders)| folders)
 }
 
 /// RVLoader's ES makes a title's folders only when its data folder is
@@ -2584,25 +2203,24 @@ fn rvloader_wii_saves_bring_the_title_folders() -> Result<()> {
     let save = data_bin(0x0001_0004_524D_4350, &[("empty", 0x3C, None)]);
     let save = format!(
         "{{rvloader: {{saves: {{wii: {{RMCP01: {{data_bin: {{{}}}}}}}}}}}}}",
-        inline_file(&save)
+        device_file(&save)
     );
     assert_eq!(
         usb_folders(&save)?,
         [
             "/rvloader/Hiidra/emunand/ticket/00010004",
             "/rvloader/Hiidra/emunand/title/00010004/524d4350/content",
-            "/rvloader/Hiidra/emunand/title/00010004/524d4350/data",
             "/rvloader/Hiidra/emunand/title/00010004/524d4350/data/empty",
         ]
     );
     let clash = format!(
-        "{{bundles: [{{{}, to: /rvloader/Hiidra/emunand/ticket}}], {}",
-        inline_file(b"x"),
+        "{{packages: {{ticket: {{{}, to: /rvloader/Hiidra/emunand/ticket}}}}, {}",
+        device_file(b"x"),
         &save[1..]
     );
     assert!(
         message(usb(&clash)).contains(
-            "/rvloader/Hiidra/emunand/ticket/00010004 must be a folder, but /rvloader/Hiidra/emunand/ticket is a file"
+            "/rvloader/Hiidra/emunand/ticket/00010004 needs /rvloader/Hiidra/emunand/ticket to be a folder"
         )
     );
     Ok(())

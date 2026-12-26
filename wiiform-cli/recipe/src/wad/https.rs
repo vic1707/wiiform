@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use std::{
-    io::{Read, Write},
-    sync::LazyLock,
-    time::Duration,
-};
+use std::{io::Read, sync::LazyLock, time::Duration};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use reqwest::{StatusCode, Url, blocking::Client, redirect::Policy};
@@ -44,12 +40,6 @@ pub(crate) fn fetch(url: &str, limit: usize) -> Result<Vec<u8>> {
         .context("incomplete HTTPS download")?;
     ensure!(bytes.len() <= limit, "download exceeds size limit");
     Ok(bytes)
-}
-
-/// Streams a file of any size into `sink`, without holding it in memory.
-pub(crate) fn download(url: &str, sink: &mut dyn Write) -> Result<()> {
-    std::io::copy(&mut response(url)?, sink).context("incomplete HTTPS download")?;
-    Ok(())
 }
 
 fn response(url: &str) -> Result<reqwest::blocking::Response> {

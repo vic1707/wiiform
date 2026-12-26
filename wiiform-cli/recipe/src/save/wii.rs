@@ -141,18 +141,12 @@ impl TryFrom<BTreeMap<WiiDiscId, SaveFile>> for WiiSaves {
             .map(|(id, file)| {
                 let save = match file {
                     SaveFile::DataBin(pinned) => {
-                        (pinned.read()).and_then(|bytes| data_bin(&bytes, &id))
+                        pinned.read().map(|bytes| (SaveKind::DataBin, bytes))
                     }
                     SaveFile::Files(loose) => (loose.archive.read())
-                        .and_then(|bytes| loose_files(&bytes))
-                        .map(|entries| (id.title_id(loose.title_type), entries)),
+                        .map(|bytes| (SaveKind::Files(loose.title_type), bytes)),
                 }
-                .and_then(|(title, entries)| {
-                    Ok(WiiSave {
-                        title,
-                        entries: ordered(entries)?,
-                    })
-                })
+                .and_then(|(kind, bytes)| save_of(&id, kind, &bytes))
                 // Serde shows only an error's message: keep its causes in it.
                 .map_err(|error| anyhow::anyhow!("save {id}: {error:#}"))?;
                 Ok((id, save))
@@ -160,6 +154,27 @@ impl TryFrom<BTreeMap<WiiDiscId, SaveFile>> for WiiSaves {
             .collect::<Result<_>>()
             .map(Self)
     }
+}
+
+/// How a recipe gives a Wii save.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SaveKind {
+    /// A data.bin, which records the title.
+    DataBin,
+    /// An archive of the save's files, and the game's title type.
+    Files(TitleType),
+}
+
+/// The save of the game `id`, from its data.bin or archive.
+pub(crate) fn save_of(id: &WiiDiscId, kind: SaveKind, bytes: &[u8]) -> Result<WiiSave> {
+    let (title, entries) = match kind {
+        SaveKind::DataBin => data_bin(bytes, id)?,
+        SaveKind::Files(title_type) => (id.title_id(title_type), loose_files(bytes)?),
+    };
+    Ok(WiiSave {
+        title,
+        entries: ordered(entries)?,
+    })
 }
 
 fn be_u32(bytes: &[u8], at: usize) -> u32 {
