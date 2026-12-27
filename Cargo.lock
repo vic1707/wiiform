@@ -1610,9 +1610,9 @@ dependencies = [
 
 [[package]]
 name = "parmentier-core"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d271b3a9566059e91791921588844c892695e160eacfc9e6fbcfec4fd4e93c6e"
+checksum = "7ffa1dc63a8f9752748133aab48c74fc4c2316e2cbe1e3992e73d514c72c4579"
 dependencies = [
  "base64",
  "derive_more",
@@ -2832,7 +2832,7 @@ dependencies = [
 
 [[package]]
 name = "wiiform"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2852,7 +2852,7 @@ dependencies = [
 
 [[package]]
 name = "wiiform-recipe"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "aes",
  "anyhow",

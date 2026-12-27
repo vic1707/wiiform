@@ -394,7 +394,9 @@ their keys in full. In short:
   `inline_xz`, `github`, `github_file`, `github_tree` or `google_drive`. It
   then places it: `to` copies one file, `unpack` unpacks the whole archive
   into a folder, `extract` unpacks the files its globs choose, and `folder`
-  unpacks one folder of it. Archives are zips, RAR or 7z.
+  unpacks one folder of it. Archives are zips, RAR or 7z. A `path` ending in
+  `/`, such as `path: settings/`, names a local folder, placed as an archive
+  is: every file it holds.
 - **`collisions`:** what happens when two packages write one path:
   `overwrite` (the default) keeps the later one, `keep_first` the earlier one,
   and `error` stops the build unless both files are identical. Each replaced

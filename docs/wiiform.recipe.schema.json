@@ -190,7 +190,7 @@
       "description": "A source a Generator places with its own rule, such as an app's archive:\nany source but inline text, without a placement.",
       "oneOf": [
         {
-          "description": "A local file, relative to the recipe's folder.",
+          "description": "A local file, relative to the recipe's folder. With a trailing /, a\nfolder, placed as an archive is: every file it holds.",
           "type": "object",
           "properties": {
             "path": {
@@ -1358,7 +1358,7 @@
       ]
     },
     "LocalPath": {
-      "description": "A file on the building machine, relative to the recipe's folder.",
+      "description": "A file on the building machine, relative to the recipe's folder. With a\ntrailing `/`, a folder.",
       "type": "string",
       "minLength": 1
     },
@@ -1402,7 +1402,7 @@
       "description": "A package's main source, with its options and its placement.",
       "oneOf": [
         {
-          "description": "A local file, relative to the recipe's folder.",
+          "description": "A local file, relative to the recipe's folder. With a trailing /, a\nfolder, placed as an archive is: every file it holds.",
           "type": "object",
           "properties": {
             "path": {
