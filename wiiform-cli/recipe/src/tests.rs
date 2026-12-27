@@ -1031,6 +1031,35 @@ fn paths(files: &[(String, Vec<u8>)]) -> Vec<&str> {
 }
 
 #[test]
+fn local_folders_are_placed_as_archives() -> Result<()> {
+    let local = tempfile::tempdir()?;
+    let root = local.path();
+    for (path, bytes) in [
+        ("app/boot.dol", &b"d"[..]),
+        ("app/meta.xml", b"m"),
+        ("cfg/a.cfg", b"a"),
+        ("cfg/b.cfg", b"b"),
+    ] {
+        std::fs::create_dir_all(root.join(path).parent().context("a parent")?)?;
+        std::fs::write(root.join(path), bytes)?;
+    }
+    let root = root.display();
+    let files = card(&format!(
+        "{{apps: {{tool: {{path: '{root}/app/'}}}}, packages: {{cfg: {{path: '{root}/cfg/', unpack: /rvloader/defaults}}}}}}"
+    ))?;
+    assert_eq!(
+        paths(&files),
+        [
+            "/apps/tool/boot.dol",
+            "/apps/tool/meta.xml",
+            "/rvloader/defaults/a.cfg",
+            "/rvloader/defaults/b.cfg"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
 fn apps_find_their_folder_in_the_archive() -> Result<()> {
     let app =
         |name: &str, zip: &[u8]| card(&format!("{{apps: {{{name}: {{{}}}}}}}", device_file(zip)));
