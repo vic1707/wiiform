@@ -10,8 +10,8 @@ wiiform-recipe = { path = "recipe", features = ["cli"] }
 anyhow.workspace = true
 clap.workspace = true
 clap-stdin = "1.0.0"
-parmentier-core = "0.2.0"
-cxx = "=1.0.205"
+parmentier-core = "0.3.0"
+cxx = "=1.0.206"
 rustix = { version = "1.1.6", features = ["fs", "process"] }
 lzma-rust2 = { version = "=0.27.0", features = ["std"] }
 serde.workspace = true
@@ -23,7 +23,7 @@ zip = { version = "9.6.1", default-features = false, features = ["deflate-flate2
 sha2 = "0.11"
 
 [build-dependencies]
-cxx-build = "=1.0.205"
+cxx-build = "=1.0.206"
 
 [lints]
 workspace = true
